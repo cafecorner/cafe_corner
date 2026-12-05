@@ -12360,5 +12360,31 @@ document.addEventListener('DOMContentLoaded', () => {
 })();
 
 </script>
+<script>
+/* =========================================================
+   M) تحصين المرحلة 1: تعقيم كل بيانات Firestore الواردة قبل وصولها للواجهة (XSS مخزّن)
+   - يهرّب < > " ' ` (idempotent: لا يضاعف الترميز لأن & لا يُمس)
+   - مفاتيح المعرّفات (id, orderId...) تُقصر على [A-Za-z0-9_-] لأنها تدخل داخل onclick
+   ========================================================= */
+(function () {
+    const ESC = { '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' };
+    const ID_KEYS = new Set(['id', 'orderId', 'closingId', 'rewardId', 'cartId']);
+    const clean = (v, key) => {
+        if (typeof v === 'string') return ID_KEYS.has(key) ? v.replace(/[^\w-]/g, '') : v.replace(/[<>"'`]/g, c => ESC[c]);
+        if (Array.isArray(v)) return v.map(x => clean(x, key));
+        if (v && Object.getPrototypeOf(v) === Object.prototype) { const o = {}; for (const k of Object.keys(v)) o[clean(k)] = clean(v[k], k); return o; }
+        return v;
+    };
+    window.__ccClean = clean;
+    try {
+        const DS = window.firebase && firebase.firestore && firebase.firestore.DocumentSnapshot;
+        if (DS && !DS.prototype.__ccPatched) {
+            const orig = DS.prototype.data;
+            DS.prototype.data = function () { const d = orig.apply(this, arguments); return d === undefined ? d : clean(d); };
+            DS.prototype.__ccPatched = true;
+        } else console.warn('CC hardening: Firestore SDK not found, sanitizer not attached');
+    } catch (e) { console.warn('CC hardening failed', e); }
+})();
+</script>
 </body>
 </html>
