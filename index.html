@@ -1852,6 +1852,26 @@
             .no-print-btn { display: none !important; }
         }
     </style>
+<script>
+/* وضع البوابة المنفصلة: يُحدَّد قبل رسم الصفحة حتى لا يظهر موقع العملاء إطلاقاً */
+(function () {
+    var q = new URLSearchParams(location.search), h = (location.hash || '').toLowerCase(), p = (q.get('portal') || q.get('admin') || '').toLowerCase(), r = '';
+    if (p === '1' || p === 'master' || p === 'admin') r = 'admin'; else if (p === 'manager' || p === 'kafarsum' || p === 'sama') r = p;
+    else if (h === '#admin') r = 'admin'; else if (h === '#manager') r = 'manager'; else if (h === '#branch-kafarsum' || h === '#admin-kafarsum') r = 'kafarsum'; else if (h === '#branch-sama' || h === '#admin-sama') r = 'sama';
+    if (r) document.documentElement.setAttribute('data-portal', r);
+})();
+</script>
+<style>
+html[data-portal] .app-screen:not(#screen-master-admin):not(#screen-branch-admin){display:none!important}
+html[data-portal] #appBottomNavBar,html[data-portal] #halaFloatingTriggerBtn,html[data-portal] #floatingCartSummaryDock,html[data-portal] #sidebarDrawer,html[data-portal] #sidebarMask,
+html[data-portal] #authGatekeeperOverlay,html[data-portal] #zIntro,html[data-portal] #omarTour,html[data-portal] #omarPermBar,html[data-portal] #modalAppIntroTour{display:none!important}
+html[data-portal] #adminPinModalOverlay .admin-login-cancel-btn,html[data-portal] #adminPinModalOverlay .admin-role-grid{display:none!important}
+html[data-portal] body{background:#0b0b0e}
+html[data-portal] .app-container{max-width:760px}
+html.zlock,html.zlock body{overflow:hidden!important}
+body.zlock{position:fixed!important;left:0;right:0;width:100%;top:var(--zy,0)}
+.sidebar-drawer,[id^="modal"]>.clean-card,#modalEditAccountComprehensive,#zRate>.clean-card{overscroll-behavior:contain}
+</style>
 </head>
 <body>
 
@@ -3183,7 +3203,7 @@
                         </div>
 
                         <div>
-                            <label style="font-size:10.5px; font-weight:700;">المستوى / الفئة المستهدفة للترقية:</label>
+                            <label style="font-size:10.5px; font-weight:700;">المستوى الذي تُحتسب له المهمة (تدخل في شرط الترقية إليه):</label>
                             <select class="ios-input-field" id="admMissionTierSelect">
                                 <option value="الفئة البرونزية">الفئة البرونزية</option>
                                 <option value="الفئة الفضية" selected>الفئة الفضية</option>
@@ -10653,7 +10673,7 @@ function evalMissions(u) {
         if (progressOf(u, m) < (Number(m.targetCount) || 1)) return;
         const pts = Number(m.rewardPoints) || 0, prev = u.customTier || '';
         u.points = (u.points || 0) + pts; u.pointsHistory.unshift({ title: 'مكافأة مهمة: ' + m.title, points: pts, date: today() });
-        if (m.targetTier && TIERS.indexOf(m.targetTier) > TIERS.indexOf(calculateUserTier(u))) u.customTier = m.targetTier;
+        /* المستوى يُحسب من شروط الفئة، لا من إنجاز مهمة واحدة */
         u.missionsClaimed[m.id] = { points: pts, at: Date.now(), prevTier: prev };
         pushNote(u, 'أنجزت مهمة: ' + m.title, 'تمت إضافة ' + pts + ' نقطة إلى رصيدك'); changed = true;
     });
@@ -10673,7 +10693,7 @@ function settleCancel(ord) {
             if (progressOf(u, m) < (Number(m.targetCount) || 1)) {
                 u.points = Math.max(0, (u.points || 0) - c.points); out += c.points;
                 u.pointsHistory.unshift({ title: 'سحب مكافأة مهمة: ' + m.title + ' (إلغاء طلب)', points: -c.points, date: today() });
-                if (u.customTier === m.targetTier) { if (c.prevTier) u.customTier = c.prevTier; else delete u.customTier; }
+                
                 delete u.missionsClaimed[mid];
             }
         });
@@ -10731,7 +10751,7 @@ function injectMissionForm() {
     <div id="admMissionMatchWrap"><label style="font-size:10.5px;font-weight:700">الصنف / القسم:</label><select class="ios-input-field" id="admMissionMatchSel"></select></div>
     <div><label style="font-size:10.5px;font-weight:700">تاريخ الانتهاء (اختياري):</label><input type="date" class="ios-input-field num-font" id="admMissionExpiry"></div>`);
     $('admMissionTargetInput').previousElementSibling.id = 'admMissionTargetLbl';
-    $('admMissionTierSelect').insertAdjacentHTML('afterbegin', '<option value="">بدون ترقية</option>'); $('admMissionTierSelect').value = '';
+    $('admMissionTierSelect').insertAdjacentHTML('afterbegin', '<option value="">مهمة عامة (بدون مستوى)</option>'); $('admMissionTierSelect').value = '';
     $('admMissionTypeSel').onchange = fillMatch; fillMatch();
 }
 window.saveAdminNewMission = function () {
@@ -11975,17 +11995,21 @@ document.addEventListener('DOMContentLoaded', () => {
 const $ = id => document.getElementById(id);
 const e = s => sanitizeText(String(s == null ? '' : s));
 const NAMES = ['الفئة البرونزية', 'الفئة الفضية', 'الفئة الذهبية', 'VIP الماسية'];
-const DEF = { mode: 'all', tiers: [{ name: NAMES[0], minOrders: 0, minSpend: 0, benefit: '' }, { name: NAMES[1], minOrders: 3, minSpend: 0, benefit: '' }, { name: NAMES[2], minOrders: 5, minSpend: 0, benefit: '' }, { name: NAMES[3], minOrders: 10, minSpend: 0, benefit: '' }] };
-let TC = Object.assign({}, DEF, safeGet('cc_tier_cfg', {}));
-if (!Array.isArray(TC.tiers) || TC.tiers.length !== 4) TC = DEF;
+const DEF = { mode: 'all', tiers: [{ name: NAMES[0], minOrders: 0, minSpend: 0, minMissions: 0, minPoints: 0, benefit: '' }, { name: NAMES[1], minOrders: 3, minSpend: 0, minMissions: 1, minPoints: 300, benefit: '' }, { name: NAMES[2], minOrders: 5, minSpend: 0, minMissions: 2, minPoints: 700, benefit: '' }, { name: NAMES[3], minOrders: 10, minSpend: 0, minMissions: 3, minPoints: 1500, benefit: '' }] };
+const norm = c => { if (!c || !Array.isArray(c.tiers) || c.tiers.length !== 4) return JSON.parse(JSON.stringify(DEF)); c.tiers = c.tiers.map((t, i) => Object.assign({}, DEF.tiers[i], t, { name: NAMES[i] })); c.mode = c.mode === 'any' ? 'any' : 'all'; return c; };
+let TC = norm(safeGet('cc_tier_cfg', null));
 const short = n => n.replace(/^الفئة /, '');
 
 function metrics(u) {
     const m = {}; salesLedgerList.forEach(o => { if (o && o.orderId) m[o.orderId] = o; }); activeOrdersList.forEach(o => { if (o && o.orderId) m[o.orderId] = o; });
     let orders = 0, spend = 0; Object.values(m).forEach(o => { if (o.customerPhone === u.phone && o.status !== 'cancelled') { orders++; spend += parseFloat(o.total) || 0; } });
-    return { orders, spend };
+    let points = 0; (u.pointsHistory || []).forEach(h => { if (h && h.points > 0 && !/^استرجاع/.test(h.title || '')) points += Number(h.points) || 0; });
+    const byTier = {}; Object.keys(u.missionsClaimed || {}).forEach(id => { const mi = systemMissions.find(x => x.id === id); if (mi && mi.targetTier) byTier[mi.targetTier] = (byTier[mi.targetTier] || 0) + 1; });
+    return { orders, spend, points, byTier };
 }
-const meets = (t, mt) => TC.mode === 'any' ? ((t.minOrders > 0 && mt.orders >= t.minOrders) || (t.minSpend > 0 && mt.spend >= t.minSpend) || (!t.minOrders && !t.minSpend)) : (mt.orders >= (t.minOrders || 0) && mt.spend >= (t.minSpend || 0));
+const REQK = { minOrders: 'orders', minSpend: 'spend', minPoints: 'points' };
+const meets = (t, mt) => { const act = ['minOrders', 'minSpend', 'minMissions', 'minPoints'].filter(k => (t[k] || 0) > 0); if (!act.length) return true;
+    const ok = k => (k === 'minMissions' ? (mt.byTier[t.name] || 0) : mt[REQK[k]]) >= t[k]; return TC.mode === 'any' ? act.some(ok) : act.every(ok); };
 function computed(u) { const mt = metrics(u); let idx = 0; TC.tiers.forEach((t, i) => { if (meets(t, mt)) idx = i; }); return { idx, mt }; }
 calculateUserTier = function (u) {
     if (!u) return NAMES[0];
@@ -12030,13 +12054,20 @@ renderLoyaltyTiersScreen = function () {
 };
 
 /* ---------- لوحة الإدارة ---------- */
+window.omarTierCfg = () => TC; window.omarTierMetrics = metrics;
 function fill() {
     if (!$('ztMode')) return; $('ztMode').value = TC.mode;
-    $('ztRows').innerHTML = TC.tiers.map((t, i) => `<div style="border-bottom:1px solid var(--border-subtle);padding:10px 0"><div style="font-size:12.5px;font-weight:800;margin-bottom:6px">${e(t.name)}</div>${i === 0 ? '<div style="font-size:11px;color:var(--text-secondary)">الفئة الأولى تُمنح عند التسجيل.</div>' : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label style="font-size:10.5px;font-weight:700">الحد الأدنى للطلبات<input type="number" min="0" class="ios-input-field num-font" id="zt_o${i}" value="${t.minOrders || 0}"></label><label style="font-size:10.5px;font-weight:700">الحد الأدنى للمشتريات (د.أ)<input type="number" min="0" step="0.5" class="ios-input-field num-font" id="zt_s${i}" value="${t.minSpend || 0}"></label></div>`}<input class="ios-input-field" id="zt_b${i}" placeholder="وصف المزايا (اختياري)" value="${e(t.benefit || '')}" style="margin-top:6px"></div>`).join('');
+    const f = (id, l, v, st) => `<label style="font-size:10.5px;font-weight:700">${l}<input type="number" min="0" ${st ? 'step="0.5"' : ''} class="ios-input-field num-font" id="${id}" value="${v || 0}"></label>`;
+    $('ztRows').innerHTML = TC.tiers.map((t, i) => { const avail = systemMissions.filter(m => m.active !== false && m.targetTier === t.name).length;
+        return `<div style="border-bottom:1px solid var(--border-subtle);padding:10px 0"><div style="font-size:12.5px;font-weight:800;margin-bottom:6px">${e(t.name)}</div>` + (i === 0 ? '<div style="font-size:11px;color:var(--text-secondary)">الفئة الأولى تُمنح عند التسجيل.</div>' :
+        `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${f('zt_o' + i, 'عدد الطلبات', t.minOrders)}${f('zt_s' + i, 'المشتريات (د.أ)', t.minSpend, 1)}${f('zt_m' + i, 'عدد مهام هذا المستوى المطلوب إنجازها', t.minMissions)}${f('zt_p' + i, 'النقاط المكتسبة المطلوبة', t.minPoints)}</div>
+        <div style="font-size:10.5px;margin-top:5px;color:${t.minMissions > avail ? 'var(--status-danger)' : 'var(--text-secondary)'}">المهام المنشورة لهذا المستوى: <span class="num-font">${avail}</span>${t.minMissions > avail ? ' (أقل من المطلوب: أضف مهاماً لهذا المستوى وإلا لن يصل إليه أحد)' : ''}</div>`) +
+        `<input class="ios-input-field" id="zt_b${i}" placeholder="وصف المزايا (اختياري)" value="${e(t.benefit || '')}" style="margin-top:6px"></div>`; }).join('');
 }
 window.ztSave = function () {
-    if (!enforceMasterAdminGuard()) return; const t0 = Date.now(), tiers = TC.tiers.map((t, i) => ({ name: t.name, minOrders: i ? Math.max(0, parseInt($('zt_o' + i).value, 10) || 0) : 0, minSpend: i ? Math.max(0, parseFloat($('zt_s' + i).value) || 0) : 0, benefit: sanitizeText($('zt_b' + i).value) }));
-    for (let i = 2; i < tiers.length; i++) if (tiers[i].minOrders < tiers[i - 1].minOrders || tiers[i].minSpend < tiers[i - 1].minSpend) return showModernToast('يجب ألا تقل شروط الفئة الأعلى عن الفئة التي قبلها', 'danger');
+    if (!enforceMasterAdminGuard()) return; const t0 = Date.now(), n = (id, fl) => Math.max(0, fl ? (parseFloat($(id).value) || 0) : (parseInt($(id).value, 10) || 0));
+    const tiers = TC.tiers.map((t, i) => ({ name: t.name, minOrders: i ? n('zt_o' + i) : 0, minSpend: i ? n('zt_s' + i, 1) : 0, minMissions: i ? n('zt_m' + i) : 0, minPoints: i ? n('zt_p' + i) : 0, benefit: sanitizeText($('zt_b' + i).value) }));
+    for (let i = 2; i < tiers.length; i++) for (const k of ['minOrders', 'minSpend', 'minPoints']) if (tiers[i][k] < tiers[i - 1][k]) return showModernToast('يجب ألا تقل شروط الفئة الأعلى عن الفئة التي قبلها', 'danger');
     TC = { mode: $('ztMode').value, tiers, updatedAt: Date.now() }; safeSet('cc_tier_cfg', TC); fill();
     if (cloudDb) cloudDb.collection('settings').doc('tier_config').set(TC).then(() => omarPublished('شروط الفئات', t0)).catch(err => showModernToast('فشل النشر: ' + (err.code || err.message), 'danger'));
     else showModernToast('حُفظ محلياً فقط', 'danger');
@@ -12046,12 +12077,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const sc = $('screen-master-admin') && $('screen-master-admin').querySelector('.scrollable-content');
     if (sc) {
         sc.insertAdjacentHTML('beforeend', `<div id="adminPanel-tiers" class="admin-sub-panel"><div class="admin-panel-topbar"><button class="btn-brand-outline" style="padding:5px 10px;font-size:11px;" onclick="backToAdminHub()">→ الرئيسية</button><strong style="font-size:13.5px;color:var(--brand-primary);">فئات العضوية</strong><div style="width:45px;"></div></div>
-        <div class="clean-card"><div class="clean-title">شروط الترقية (تُطبّق حرفياً على كل عميل)</div><div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:8px">تُحسب الفئة من الطلبات غير الملغاة ومجموع المشتريات. عند إلغاء طلب يُعاد الحساب. الترقية اليدوية من ملف العميل أو من المهام ترفع الفئة ولا تخفضها.</div>
-        <select class="ios-input-field" id="ztMode" style="margin-bottom:8px"><option value="all">يجب تحقق جميع شروط الفئة (الطلبات والمشتريات معاً)</option><option value="any">يكفي تحقق أحد الشروط (الطلبات أو المشتريات)</option></select><div id="ztRows"></div><button class="btn-brand-solid" style="margin-top:10px" onclick="ztSave()">حفظ ونشر</button></div></div>`);
+        <div class="clean-card"><div class="clean-title">شروط الترقية (تُطبّق حرفياً على كل عميل)</div><div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:8px">تُحسب الفئة من: الطلبات غير الملغاة، المشتريات، المهام المنجزة لكل مستوى، والنقاط المكتسبة (مجموع ما ربحه العميل). عند إلغاء طلب يُعاد الحساب. الترقية اليدوية من ملف العميل أو من المهام ترفع الفئة ولا تخفضها.</div>
+        <select class="ios-input-field" id="ztMode" style="margin-bottom:8px"><option value="all">يجب تحقق جميع الشروط المحددة للفئة معاً</option><option value="any">يكفي تحقق أي شرط من الشروط المحددة</option></select><div id="ztRows"></div><button class="btn-brand-solid" style="margin-top:10px" onclick="ztSave()">حفظ ونشر</button></div></div>`);
         const lg = document.querySelector('[onclick="openAdminSubPanel(\'loyalty\')"]'); if (lg) lg.parentNode.insertAdjacentHTML('beforeend', `<div class="admin-module-card" onclick="openAdminSubPanel('tiers')"><div class="admin-module-icon">${OMAR_IC('award', 20)}</div><div><div style="font-size:13px;font-weight:800;color:var(--text-primary);">فئات العضوية</div><div style="font-size:10px;color:var(--text-secondary);margin-top:2px;">شروط الترقية بين الفئات</div></div></div>`);
         const _o = window.openAdminSubPanel; window.openAdminSubPanel = function (k) { _o(k); if (k === 'tiers') fill(); };
     }
-    const t = setInterval(() => { if (!cloudDb) return; clearInterval(t); cloudDb.collection('settings').doc('tier_config').onSnapshot(s => { if (s.exists) { const d = s.data(); if (Array.isArray(d.tiers) && d.tiers.length === 4) { TC = d; safeSet('cc_tier_cfg', TC); if (activeCustomer) updateProfileDisplayDOM(); if ($('screen-loyalty-tiers') && $('screen-loyalty-tiers').classList.contains('active')) renderLoyaltyTiersScreen(); } } }, () => {}); }, 600);
+    const t = setInterval(() => { if (!cloudDb) return; clearInterval(t); cloudDb.collection('settings').doc('tier_config').onSnapshot(s => { if (s.exists) { const d = s.data(); if (Array.isArray(d.tiers) && d.tiers.length === 4) { TC = norm(d); safeSet('cc_tier_cfg', TC); if (activeCustomer) updateProfileDisplayDOM(); if ($('screen-loyalty-tiers') && $('screen-loyalty-tiers').classList.contains('active')) renderLoyaltyTiersScreen(); } } }, () => {}); }, 600);
 });
 })();
 
@@ -12384,6 +12415,115 @@ document.addEventListener('DOMContentLoaded', () => {
             DS.prototype.__ccPatched = true;
         } else console.warn('CC hardening: Firestore SDK not found, sanitizer not attached');
     } catch (e) { console.warn('CC hardening failed', e); }
+})();
+</script>
+<script>
+/* =========================================================
+   N) بوابة إدارة منفصلة + تجميد الخلفية عند فتح القوائم + شاشة المستويات الفردية
+   ========================================================= */
+(function () {
+const $ = id => document.getElementById(id);
+const e = s => sanitizeText(String(s == null ? '' : s));
+const PR = document.documentElement.getAttribute('data-portal');
+const NAMES = ['الفئة البرونزية', 'الفئة الفضية', 'الفئة الذهبية', 'VIP الماسية'];
+const COL = ['#c07a45', '#94a3b8', '#e6a817', '#a855f7'];
+
+/* ---------- 1) البوابة المنفصلة ---------- */
+if (PR) {
+    const T = { admin: ['تسجيل دخول الإدارة', 'أدخل رمز الدخول', 'لوحة الإدارة'], manager: ['تسجيل دخول إدارة المحل', 'أدخل رمز الدخول', 'إدارة المحل'],
+        kafarsum: ['بوابة إدارة فرع كفرسوم', 'أدخل رمز الدخول الخاص بالفرع', 'إدارة فرع كفرسوم'], sama: ['بوابة إدارة فرع سما الروسان', 'أدخل رمز الدخول الخاص بالفرع', 'إدارة فرع سما الروسان'] }[PR];
+    document.title = T[2] + ' | Coffee Corner';
+    const gate = () => { document.querySelectorAll('.app-screen').forEach(s => s.classList.remove('active')); openAdminPinModal(T[0], T[1]); };
+    const _nr = window.navigateRouter;
+    window.navigateRouter = function (id) { if (id === 'screen-master-admin' || id === 'screen-branch-admin') return _nr.apply(this, arguments); gate(); };
+    document.addEventListener('DOMContentLoaded', () => setTimeout(() => { const ov = $('adminPinModalOverlay'); if (!activeSecuritySession && ov && getComputedStyle(ov).display === 'none') gate(); }, 500));
+}
+
+/* ---------- 2) تجميد الخلفية ---------- */
+(function () {
+    const SEL = '#sidebarDrawer,#authGatekeeperOverlay,#omarTour,#adminPinModalOverlay,[id^="modal"],#zRate,#zEmailAuth,#zNewPass,#modalLanguageBottomSheet';
+    const isOpen = el => { if (el.id === 'sidebarDrawer') return el.classList.contains('active'); if (el.id === 'authGatekeeperOverlay') return el.classList.contains('active'); if (el.id === 'omarTour') return el.classList.contains('on'); return getComputedStyle(el).display !== 'none'; };
+    let locked = false, y = 0, navWhileLocked = false, raf = 0;
+    function sync() {
+        raf = 0; const want = [...document.querySelectorAll(SEL)].some(isOpen);
+        if (want && !locked) {
+            locked = true; y = window.scrollY || document.documentElement.scrollTop || 0; const sbw = window.innerWidth - document.documentElement.clientWidth;
+            document.body.style.setProperty('--zy', (-y) + 'px'); if (sbw > 0) document.body.style.paddingRight = sbw + 'px';
+            document.documentElement.classList.add('zlock'); document.body.classList.add('zlock');
+        } else if (!want && locked) {
+            locked = false; document.documentElement.classList.remove('zlock'); document.body.classList.remove('zlock'); document.body.style.removeProperty('--zy'); document.body.style.paddingRight = '';
+            window.scrollTo(0, navWhileLocked ? 0 : y); navWhileLocked = false;
+        }
+    }
+    const queue = () => { if (!raf) raf = requestAnimationFrame(sync); };
+    const _nr2 = window.navigateRouter; window.navigateRouter = function () { if (locked) navWhileLocked = true; return _nr2.apply(this, arguments); };
+    new MutationObserver(queue).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class'] });
+    document.addEventListener('DOMContentLoaded', queue); queue();
+})();
+
+/* ---------- 3) شاشة المستويات: كل مستوى بطاقة مستقلة بمهامه ونقاطه ---------- */
+const css = document.createElement('style');
+css.textContent = `.zt-hero{text-align:center;padding:18px 10px 14px}.zt-steps{display:flex;align-items:center;margin:16px 6px 4px}
+.zt-node{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:800 11px var(--font-num);flex-shrink:0;border:2px solid var(--border-strong);color:var(--text-muted);background:var(--bg-surface)}
+.zt-line{flex:1;height:4px;border-radius:9px;background:var(--border-strong);margin:0 3px}
+.zt-lbls{display:flex;justify-content:space-between;font-size:10px;font-weight:700;color:var(--text-secondary);margin:0 0 4px}
+.zt-card{border:1.5px solid var(--border-subtle);border-radius:var(--radius-md);background:var(--bg-surface);margin-bottom:10px;overflow:hidden}
+.zt-card.cur{box-shadow:0 8px 22px rgba(0,0,0,.08)}
+.zt-card>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:12px 14px}.zt-card>summary::-webkit-details-marker{display:none}
+.zt-chip{font-size:10px;font-weight:800;padding:2px 10px;border-radius:99px}
+.zt-body{padding:2px 14px 14px;border-top:1px solid var(--border-subtle)}
+.zt-sec{font-size:11.5px;font-weight:800;margin:12px 0 6px;color:var(--text-primary)}
+.zt-req{margin-bottom:8px}.zt-req .r{display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:3px}
+.zt-bar{height:7px;border-radius:99px;background:var(--bg-elevated);overflow:hidden}.zt-bar i{display:block;height:100%;border-radius:99px;transition:width .6s ease}
+.zt-ms{display:flex;gap:9px;padding:8px 0;border-bottom:1px dashed var(--border-subtle)}.zt-ms:last-child{border-bottom:none}`;
+document.head.appendChild(css);
+const medal = (k, s) => `<div style="width:${s}px;height:${s}px;border-radius:50%;background:linear-gradient(135deg,${COL[k]},${COL[k]}aa);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px ${COL[k]}55;flex-shrink:0"><svg width="${Math.round(s * .5)}" height="${Math.round(s * .5)}" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg></div>`;
+const CHK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+function reqs(t, mt) {
+    const r = []; const f = (n, d) => d ? Number(n).toFixed(d) : String(Math.floor(n));
+    if (t.minOrders > 0) r.push({ l: 'عدد الطلبات', v: mt.orders, n: t.minOrders, u: '' });
+    if (t.minSpend > 0) r.push({ l: 'إجمالي المشتريات', v: mt.spend, n: t.minSpend, u: ' د.أ', d: 2 });
+    if (t.minMissions > 0) r.push({ l: 'مهام هذا المستوى المنجزة', v: mt.byTier[t.name] || 0, n: t.minMissions, u: '' });
+    if (t.minPoints > 0) r.push({ l: 'النقاط المكتسبة', v: mt.points, n: t.minPoints, u: ' نقطة' });
+    r.forEach(x => { x.ratio = Math.min(1, x.v / x.n); x.txt = f(Math.min(x.v, x.n), x.d) + ' / ' + f(x.n, x.d) + x.u; }); return r;
+}
+function buildTiers() {
+    const u = activeCustomer, TC = omarTierCfg(), mt = u ? omarTierMetrics(u) : { orders: 0, spend: 0, points: 0, byTier: {} };
+    const cur = u ? NAMES.indexOf(calculateUserTier(u)) : 0, next = TC.tiers[cur + 1];
+    let pct = 100, hint = 'وصلت إلى أعلى مستوى. مبروك!';
+    if (next) { const rs = reqs(next, mt).map(x => x.ratio); pct = rs.length ? Math.round((TC.mode === 'any' ? Math.max(...rs) : rs.reduce((a, b) => a + b, 0) / rs.length) * 100) : 100; hint = 'اقترابك من <strong style="color:' + COL[cur + 1] + '">' + e(next.name) + '</strong>: <span class="num-font">' + pct + '%</span>'; }
+    const steps = TC.tiers.map((t, k) => `<div class="zt-node" style="${k <= cur ? `background:${COL[k]};border-color:${COL[k]};color:#fff` : ''}${k === cur ? `;box-shadow:0 0 0 4px ${COL[k]}33` : ''}">${k < cur ? CHK : k + 1}</div>${k < 3 ? `<div class="zt-line" style="${k < cur ? `background:${COL[k]}` : ''}"></div>` : ''}`).join('');
+    const hero = `<div class="zt-hero"><div style="display:flex;justify-content:center">${medal(cur, 76)}</div><div style="font-size:11px;color:var(--text-secondary);margin-top:8px">مستواك الحالي</div><div style="font-size:21px;font-weight:900;color:${COL[cur]}">${e(TC.tiers[cur].name)}</div>
+        <div class="zt-steps">${steps}</div><div class="zt-lbls">${TC.tiers.map(t => `<span>${e(t.name.replace(/^الفئة /, ''))}</span>`).join('')}</div>
+        <div style="font-size:12px;margin-top:8px">${hint}</div>${next ? `<div class="zt-bar" style="margin:8px 8px 0"><i style="width:${pct}%;background:${COL[cur + 1]}"></i></div>` : ''}${u ? '' : '<div style="font-size:11px;color:var(--text-muted);margin-top:8px">سجّل دخولك لعرض تقدمك</div>'}</div>`;
+    const cards = TC.tiers.map((t, k) => {
+        const done = k <= cur, isCur = k === cur, rows = reqs(t, mt), ms = systemMissions.filter(m => m.active !== false && m.targetTier === t.name);
+        const chip = isCur ? `<span class="zt-chip" style="background:${COL[k]};color:#fff">مستواك الحالي</span>` : done ? '<span class="zt-chip" style="background:rgba(16,185,129,.14);color:var(--status-success)">محقق</span>' : '<span class="zt-chip" style="background:var(--bg-elevated);color:var(--text-muted)">مقفل</span>';
+        const reqHtml = k === 0 ? '<div style="font-size:11.5px;color:var(--text-secondary);padding-top:10px">يُمنح عند التسجيل.</div>' : `<div class="zt-sec">شروط الوصول إلى هذا المستوى ${TC.mode === 'any' ? '(يكفي تحقق أحدها)' : '(يجب تحقق جميعها)'}</div>` +
+            (rows.length ? rows.map(x => `<div class="zt-req"><div class="r"><span>${x.l}</span><strong class="num-font">${x.txt}</strong></div><div class="zt-bar"><i style="width:${Math.round(x.ratio * 100)}%;background:${x.ratio >= 1 ? 'var(--status-success)' : COL[k]}"></i></div></div>`).join('') : '<div style="font-size:11px;color:var(--text-muted)">لا توجد شروط محددة.</div>');
+        const msHtml = `<div class="zt-sec">مهام هذا المستوى (<span class="num-font">${ms.filter(m => u && u.missionsClaimed && u.missionsClaimed[m.id]).length}</span> من <span class="num-font">${ms.length}</span>)</div>` + (ms.length ? ms.map(m => {
+            const tg = Number(m.targetCount) || 1, cl = u && u.missionsClaimed && u.missionsClaimed[m.id], p = cl ? tg : (u ? Math.min(tg, omarProgressOf(u, m)) : 0), pc = Math.round(p / tg * 100);
+            return `<div class="zt-ms"><div style="width:34px;height:34px;border-radius:10px;background:${cl ? 'var(--status-success)' : 'var(--brand-primary-light)'};color:${cl ? '#fff' : 'var(--brand-primary)'};display:flex;align-items:center;justify-content:center;flex-shrink:0">${cl ? CHK : (MISSION_ICONS_SVG[m.iconKey] || MISSION_ICONS_SVG.flame)}</div>
+            <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:6px"><strong style="font-size:12px">${e(m.title)}</strong><strong class="num-font" style="font-size:11px;color:var(--status-success)">+${Number(m.rewardPoints)} نقطة</strong></div>
+            <div style="font-size:10.5px;color:var(--text-secondary);margin:2px 0 5px">${e(m.desc || '')}</div><div class="zt-bar"><i style="width:${pc}%;background:${cl ? 'var(--status-success)' : COL[k]}"></i></div></div></div>`; }).join('') : '<div style="font-size:11px;color:var(--text-muted)">لا توجد مهام منشورة لهذا المستوى بعد.</div>');
+        return `<details class="zt-card ${isCur ? 'cur' : ''}" style="${isCur ? `border-color:${COL[k]}` : ''};${k > cur + 1 ? 'opacity:.82' : ''}" ${isCur || k === cur + 1 ? 'open' : ''}><summary>${medal(k, 42)}<div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:800">${e(t.name)}</div>
+            <div style="font-size:10.5px;color:var(--text-secondary)">${k === 0 ? 'البداية' : `${t.minMissions > 0 ? t.minMissions + ' مهام' : ''}${t.minMissions > 0 && t.minPoints > 0 ? ' • ' : ''}${t.minPoints > 0 ? t.minPoints + ' نقطة' : ''}`}</div></div>${chip}</summary>
+            <div class="zt-body">${reqHtml}${msHtml}${t.benefit ? `<div class="zt-sec">المزايا</div><div style="font-size:11.5px;color:var(--text-secondary);line-height:1.7">${e(t.benefit)}</div>` : ''}</div></details>`;
+    }).join('');
+    return { hero, cards };
+}
+const _rl = renderLoyaltyTiersScreen;
+renderLoyaltyTiersScreen = function () {
+    _rl.apply(this, arguments);
+    try {
+        const heroCard = document.querySelector('#screen-loyalty-tiers .scrollable-content > .clean-card');
+        if (!heroCard) return; const b = buildTiers(); heroCard.style.padding = '0'; heroCard.style.textAlign = 'center'; heroCard.innerHTML = b.hero;
+        const tasks = $('dynamicTasksContainer'); let lad = $('zTierLadder'); if (!lad && tasks) { tasks.insertAdjacentHTML('beforebegin', '<div id="zTierLadder"></div>'); lad = $('zTierLadder'); }
+        if (lad) lad.innerHTML = '<div class="clean-title">المستويات ومهامها</div>' + b.cards;
+        if (tasks) tasks.querySelectorAll('.zm-sec').forEach(d => { if (!/مهام عامة/.test(d.querySelector('summary') ? d.querySelector('summary').textContent : '')) d.remove(); });
+        if (tasks) { const h = [...document.querySelectorAll('#screen-loyalty-tiers .clean-title')].find(x => /المهام وتحديات المستويات/.test(x.textContent)); if (h) { h.textContent = 'مهام عامة'; h.style.display = tasks.children.length ? '' : 'none'; } }
+    } catch (x) { console.warn('tiers render', x); }
+};
 })();
 </script>
 </body>
