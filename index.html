@@ -1001,7 +1001,8 @@
 
         .product-img-box {
             width: 100%;
-            height: 130px;
+            aspect-ratio: 4 / 3;
+            height: auto;
             background: var(--bg-elevated);
             display: flex;
             align-items: center;
@@ -1013,6 +1014,7 @@
             width: 100%;
             height: 100%;
             object-fit: cover;
+            object-position: center 40%;
         }
         .product-cat-pill {
             position: absolute;
@@ -3612,7 +3614,7 @@ body.zlock{position:fixed!important;left:0;right:0;width:100%;top:var(--zy,0)}
                 <strong style="font-size:15px;" id="custModalProdName">تخصيص الصنف</strong>
                 <button onclick="closeProductCustomizerModal()" style="background:none; border:none; font-size:18px; cursor:pointer;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
             </div>
-            <img src="" id="custModalProdImg" style="width:100%; height:135px; object-fit:cover; border-radius:var(--radius-sm); margin-bottom:8px; background:var(--bg-elevated);">
+            <img src="" id="custModalProdImg" style="width:100%; aspect-ratio:4/3; max-height:250px; height:auto; object-fit:cover; object-position:center 40%; border-radius:var(--radius-sm); margin-bottom:8px; background:var(--bg-elevated);">
             <div style="font-size:11.5px; color:var(--text-secondary); margin-bottom:10px;" id="custModalProdDesc"></div>
 
             <div id="custModalFlavorsSection" style="display:none; margin-bottom:12px;">
@@ -8357,7 +8359,7 @@ window.handleAdminProdImageUpload = async function(event) {
     const file = event.target.files[0];
     if (!file) return;
     showModernToast("جاري معالجة وضغط الصورة...", "info");
-    const compressedDataUrl = await compressUploadedImage(file, 480, 0.75);
+    const compressedDataUrl = await compressUploadedImage(file, 900, 0.8);
     if (compressedDataUrl) {
         document.getElementById('admEditProdImgPreview').src = compressedDataUrl;
         document.getElementById('admEditProdImgUrl').value = compressedDataUrl;
@@ -9240,9 +9242,7 @@ window.replyToCustomerFeedbackAdmin = function(fbId) {
 async function seedInitialCloudDefaultsIfEmpty() {
     if (!cloudDb) return;
     try {
-        const catDoc = await cloudDb.collection('catalog').doc('products_list').get();
-        if (!catDoc.exists) await cloudDb.collection('catalog').doc('products_list').set({ items: productsList, updatedAt: Date.now() });
-
+        
         const flavDoc = await cloudDb.collection('settings').doc('flavors_catalog').get();
         if (!flavDoc.exists) await cloudDb.collection('settings').doc('flavors_catalog').set({ items: systemFlavors, updatedAt: Date.now() });
 
@@ -9271,22 +9271,7 @@ async function seedInitialCloudDefaultsIfEmpty() {
 function attachCloudRealtimeListeners() {
     if (!cloudDb) return;
 
-    cloudDb.collection('catalog_legacy').doc('unused').onSnapshot(doc => {
-        if (doc.exists && Array.isArray(doc.data().items) && doc.data().items.length > 0) {
-            const remoteStamp = doc.data().updatedAt || 0;
-            const localStamp = getLocalModificationStamp('catalog');
-            if (localStamp > remoteStamp) {
-                cloudDb.collection('catalog').doc('products_list').set({ items: productsList, updatedAt: localStamp }).catch(() => {});
-                return;
-            }
-            productsList = doc.data().items;
-            safeSet('cc_catalog', productsList);
-            renderCategoryChips();
-            renderProductsDisplay();
-            updateAdminHubCounters();
-            if (document.getElementById('adminPanel-products')?.classList.contains('active')) renderAdminProductsPanel();
-        }
-    }, err => console.warn("Catalog sync err:", err));
+    /* مزامنة الأصناف تتم عبر products_v2 (انظر attachProducts) */
 
     cloudDb.collection('settings').doc('flavors_catalog').onSnapshot(doc => {
         if (doc.exists && Array.isArray(doc.data().items)) {
@@ -11060,7 +11045,7 @@ async function afterProof(email, purpose, pend) {
     if (purpose === 'reset') return openNewPass(acc);
 }
 async function handleLink() {
-    const auth = firebase.auth(); if (!auth.isSignInWithEmailLink(location.href)) return;
+    const auth = firebase.auth(); if (!auth.isSignInWithEmailLink(location.href)) return; if (new URLSearchParams(location.search).get('ccp') === 'pwchange') return;
     const pend = safeGet('cc_email_pending', {}), purpose = new URLSearchParams(location.search).get('ccp') || pend.purpose || 'verify';
     let email = norm(pend.email) || norm(prompt('أدخل بريدك الإلكتروني لإكمال التأكيد') || '');
     if (!okMail(email)) return cleanUrl();
@@ -12429,6 +12414,9 @@ const NAMES = ['الفئة البرونزية', 'الفئة الفضية', 'ال
 const COL = ['#c07a45', '#94a3b8', '#e6a817', '#a855f7'];
 
 /* ---------- 1) البوابة المنفصلة ---------- */
+const portalOf = () => { const q = new URLSearchParams(location.search), h = (location.hash || '').toLowerCase(), p = (q.get('portal') || q.get('admin') || '').toLowerCase(); if (p === '1' || p === 'master' || p === 'admin') return 'admin'; if (['manager', 'kafarsum', 'sama'].includes(p)) return p; return { '#admin': 'admin', '#manager': 'manager', '#branch-kafarsum': 'kafarsum', '#admin-kafarsum': 'kafarsum', '#branch-sama': 'sama', '#admin-sama': 'sama' }[h] || ''; };
+/* تغيير الرابط إلى بوابة أخرى داخل نفس التبويب يعيد التحميل حتى تُعزل البوابة بالكامل */
+window.addEventListener('hashchange', () => { const r = portalOf(); if (r && r !== (PR || '')) location.reload(); });
 if (PR) {
     const T = { admin: ['تسجيل دخول الإدارة', 'أدخل رمز الدخول', 'لوحة الإدارة'], manager: ['تسجيل دخول إدارة المحل', 'أدخل رمز الدخول', 'إدارة المحل'],
         kafarsum: ['بوابة إدارة فرع كفرسوم', 'أدخل رمز الدخول الخاص بالفرع', 'إدارة فرع كفرسوم'], sama: ['بوابة إدارة فرع سما الروسان', 'أدخل رمز الدخول الخاص بالفرع', 'إدارة فرع سما الروسان'] }[PR];
@@ -12436,7 +12424,8 @@ if (PR) {
     const gate = () => { document.querySelectorAll('.app-screen').forEach(s => s.classList.remove('active')); openAdminPinModal(T[0], T[1]); };
     const _nr = window.navigateRouter;
     window.navigateRouter = function (id) { if (id === 'screen-master-admin' || id === 'screen-branch-admin') return _nr.apply(this, arguments); gate(); };
-    document.addEventListener('DOMContentLoaded', () => setTimeout(() => { const ov = $('adminPinModalOverlay'); if (!activeSecuritySession && ov && getComputedStyle(ov).display === 'none') gate(); }, 500));
+    /* يُعاد فتح البوابة بعد انتهاء كل مستمعات التحميل، لأن أحدها كان يعيد نوع الحساب إلى (الإدارة العامة) فيفشل دخول الفروع */
+    document.addEventListener('DOMContentLoaded', () => setTimeout(() => { if (!activeSecuritySession) gate(); }, 60));
 }
 
 /* ---------- 2) تجميد الخلفية ---------- */
@@ -12524,6 +12513,185 @@ renderLoyaltyTiersScreen = function () {
         if (tasks) { const h = [...document.querySelectorAll('#screen-loyalty-tiers .clean-title')].find(x => /المهام وتحديات المستويات/.test(x.textContent)); if (h) { h.textContent = 'مهام عامة'; h.style.display = tasks.children.length ? '' : 'none'; } }
     } catch (x) { console.warn('tiers render', x); }
 };
+})();
+</script>
+<script>
+/* =========================================================
+   O) صور بحجم مناسب + عرض فروع جديد + كلمات سر البوابات (تحقق عبر بريد المطور)
+   ========================================================= */
+(function () {
+const $ = id => document.getElementById(id);
+const e = s => sanitizeText(String(s == null ? '' : s));
+const enc = s => new TextEncoder().encode(s);
+const hex = b => Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const baseUrl = () => location.href.split('?')[0].split('#')[0];
+const okMail = s => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s);
+const norm = s => String(s || '').trim().toLowerCase();
+const mask = m => String(m || '').replace(/^(.).*(@.*)$/, '$1***$2');
+
+/* ---------- 1) الصور: خيار عرض كامل بدون قص ---------- */
+const _bp = buildProductCardHTML;
+buildProductCardHTML = function (p) { let h = _bp(p); if (p && p.imgFit === 'contain') h = h.replace('class="product-img"', 'class="product-img" style="object-fit:contain"'); return h; };
+const _opc = window.openProductCustomizer;
+window.openProductCustomizer = function (id) { _opc(id); const im = $('custModalProdImg'), p = selectedCustomizerProduct; if (im) im.style.objectFit = p && p.imgFit === 'contain' ? 'contain' : 'cover'; };
+const _oed = window.openAdminProductEditor;
+window.openAdminProductEditor = function (id) { _oed(id); const f = $('admEditProdFit'); if (f) { const p = id ? productsList.find(x => x.id === id) : null; f.value = p && p.imgFit === 'contain' ? 'contain' : 'cover'; } };
+const _sv = window.saveAdminProductForm;
+window.saveAdminProductForm = function () {
+    const fit = ($('admEditProdFit') || {}).value || 'cover', id = $('admEditProdId').value, real = syncCatalogToCloudAndUI;
+    syncCatalogToCloudAndUI = function () { const p = id ? productsList.find(x => x.id === id) : productsList[0]; if (p) { if (fit === 'contain') p.imgFit = 'contain'; else delete p.imgFit; } syncCatalogToCloudAndUI = real; return real.apply(this, arguments); };
+    try { return _sv.apply(this, arguments); } finally { syncCatalogToCloudAndUI = real; }
+};
+
+/* ---------- 2) عرض الفروع ---------- */
+const BC = ['#991b1b', '#2d6a4f'];
+const css = document.createElement('style');
+css.textContent = `.zb-sheet{width:100%;max-width:480px;background:var(--bg-main);border-radius:26px 26px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom,0px));animation:slideUpSheet .26s ease-out;max-height:90vh;overflow-y:auto;overscroll-behavior:contain}
+.zb-grab{width:40px;height:4px;border-radius:9px;background:var(--border-strong);margin:0 auto 12px}
+.zb-card{position:relative;background:var(--bg-surface);border:1.5px solid var(--border-subtle);border-radius:20px;padding:14px 16px 14px 14px;margin-bottom:12px;cursor:pointer;overflow:hidden;transition:transform .15s,box-shadow .2s,border-color .2s}
+.zb-card::before{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:5px;background:var(--c)}.zb-card:active{transform:scale(.985)}
+.zb-ic{width:46px;height:46px;border-radius:14px;background:var(--c);color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.zb-chip{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;background:var(--bg-elevated);color:var(--text-secondary);padding:4px 10px;border-radius:99px}
+.zb-act{display:flex;gap:8px;margin-top:12px}.zb-act a{flex:1;text-align:center;text-decoration:none;font-size:11.5px;font-weight:800;padding:8px;border-radius:12px;border:1.5px solid var(--border-strong);color:var(--text-primary);background:var(--bg-surface)}
+.zb-act a.wa{background:#25D366;border-color:#25D366;color:#fff}
+.zb-now{position:absolute;top:12px;inset-inline-end:12px;display:inline-flex;align-items:center;gap:4px;background:var(--c);color:#fff;font-size:10px;font-weight:800;padding:3px 10px;border-radius:99px}
+.branch-badge-pill::before{content:"";width:8px;height:8px;border-radius:50%;background:#fde047;box-shadow:0 0 0 3px rgba(253,224,71,.3);flex-shrink:0}
+.branch-status-strip{border-inline-start:4px solid var(--brand-primary);box-shadow:var(--shadow-subtle);font-weight:700}`;
+document.head.appendChild(css);
+const ICON = (d, s) => `<svg width="${s || 14}" height="${s || 14}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const I_STORE = '<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M10 21v-6h4v6"/>';
+const I_PIN = '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>', I_BIKE = '<circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6h-3l-3 6 3 5.5M5.5 17.5L9 12h9l.5 5.5"/>';
+const I_CLOCK = '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>', I_AREA = '<path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>', I_PHONE = '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>';
+function binfo(b) { const zs = (b.zonesList || []).filter(z => z.active !== false), fees = zs.map(z => Number(z.fee) || 0), mins = zs.map(z => parseInt((String(z.eta || '').match(/\d+/) || [])[0], 10)).filter(x => x > 0); return { zones: zs.length, fee: fees.length ? Math.min(...fees) : null, eta: mins.length ? Math.min(...mins) : null }; }
+window.openBranchPickerModal = function () {
+    const m = $('modalChooseBranch'); if (!m) return; const hours = ((safeGet('cc_ai_kb', {}).info || {}).hours || '').trim().slice(0, 48);
+    m.innerHTML = `<div class="zb-sheet"><div class="zb-grab"></div><div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px"><div><div style="font-size:17px;font-weight:900">اختر فرعك</div><div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px">المناطق والرسوم وطرق الدفع تختلف حسب الفرع</div></div>
+        <button onclick="closeBranchPickerModal()" style="background:var(--bg-elevated);border:none;width:32px;height:32px;border-radius:50%;cursor:pointer;color:var(--text-primary)">${ICON('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', 16)}</button></div>` +
+        branchesContacts.map((b, i) => { const c = BC[i] || BC[0], sel = i === currentBranchIndex, f = binfo(b), wa = String(b.whatsapp || '').replace(/\D/g, '');
+            return `<div class="zb-card" style="--c:${c};${sel ? `border-color:${c};box-shadow:0 10px 26px ${c}38` : ''}" onclick="chooseAppBranch(${i})">${sel ? `<span class="zb-now">${ICON('<polyline points="20 6 9 17 4 12"/>', 11)} الفرع الحالي</span>` : ''}
+            <div style="display:flex;align-items:center;gap:12px"><div class="zb-ic">${ICON(I_STORE, 24)}</div><div style="min-width:0"><div style="font-size:15px;font-weight:900;color:${c}">${e(b.name)}</div><div style="font-size:11px;color:var(--text-secondary);margin-top:2px;display:flex;align-items:center;gap:4px">${ICON(I_PIN, 12)}<span>${e(b.address || '')}</span></div></div></div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px">${f.fee !== null ? `<span class="zb-chip">${ICON(I_BIKE, 13)}التوصيل من <b class="num-font">${f.fee.toFixed(2)}</b> د.أ</span>` : ''}${f.eta ? `<span class="zb-chip">${ICON(I_CLOCK, 13)}من <b class="num-font">${f.eta}</b> دقيقة</span>` : ''}<span class="zb-chip">${ICON(I_AREA, 13)}<b class="num-font">${f.zones}</b> منطقة توصيل</span>${hours ? `<span class="zb-chip">${ICON(I_CLOCK, 13)}${e(hours)}</span>` : ''}</div>
+            <div class="zb-act"><a href="tel:+${wa}" onclick="event.stopPropagation()">${ICON(I_PHONE, 13)} اتصال</a><a class="wa" href="https://wa.me/${wa}" target="_blank" rel="noopener" onclick="event.stopPropagation()">واتساب</a></div></div>`; }).join('') +
+        `<div style="font-size:10.5px;color:var(--text-muted);text-align:center;margin-top:2px">الاستلام من الفرع بدون رسوم توصيل</div></div>`;
+    m.onclick = ev => { if (ev.target === m) closeBranchPickerModal(); }; m.style.display = 'flex';
+};
+
+/* ---------- 3) كلمات سر البوابات ---------- */
+const BASE_HASH = computeSaltedHash;
+computeSaltedHash = async function (pin) {   // يقبل البصمات القديمة (SHA-256) للرموز الحالية دون كسر الدخول
+    const h = await BASE_HASH(pin);
+    try { const vals = Object.values(ADMIN_HASHES); if (!vals.includes(h)) { const l = hex(await crypto.subtle.digest('SHA-256', enc(SECURITY_CONFIG.SALT + String(pin).trim()))); if (vals.includes(l)) return l; } } catch (x) {}
+    return h;
+};
+const ROLES = [['master', 'الإدارة العامة'], ['manager', 'إدارة المحل'], ['kafarsum', 'فرع كفرسوم'], ['sama', 'فرع سما الروسان']];
+const builtin = Object.assign({}, ADMIN_HASHES);
+let PA = safeGet('cc_portal_auth', {}), paRes; const paReady = new Promise(r => { paRes = r; });
+const applyPA = () => ROLES.forEach(([r]) => { const o = PA.roles && PA.roles[r]; ADMIN_HASHES[r] = o && o.hash ? o.hash : builtin[r]; });
+applyPA();
+const _vf = window.verifyAdminSecretPin;
+window.verifyAdminSecretPin = async function () { if (cloudDb) await Promise.race([paReady, sleep(4000)]); return _vf.apply(this, arguments); };
+
+let pend = null, tick = 0;
+const TTL = 10 * 60 * 1000, rid = () => hex(crypto.getRandomValues(new Uint8Array(10)));
+const toast = (m, t) => showModernToast(m, t || 'info');
+const fmtD = t => t ? new Date(t).toLocaleDateString('en-GB') + ' ' + new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : 'لم تُغيَّر (الافتراضية)';
+function drawPW() {
+    const box = $('zPwBody'); if (!box) return;
+    const secs = pend ? Math.max(0, Math.round((pend.expires - Date.now()) / 1000)) : 0;
+    $('zPwEmailState').innerHTML = PA.devEmail ? `<span style="color:var(--status-success);font-weight:800">${e(mask(PA.devEmail))}</span>` : '<span style="color:var(--status-warning);font-weight:800">غير محدد: حدده أولاً</span>';
+    $('zPwPending').style.display = pend ? 'block' : 'none';
+    if (pend) $('zPwPending').innerHTML = `<div style="font-weight:800;font-size:12px">بانتظار الضغط على الرابط المرسل إلى ${e(mask(pend.target))}</div><div style="font-size:11px;color:var(--text-secondary);margin:4px 0">افتح الرابط من بريد المطور (راجع البريد المزعج أيضاً). ينتهي خلال <b class="num-font">${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}</b></div><button class="btn-brand-outline" style="padding:5px 12px;font-size:11px" onclick="zPwCancel()">إلغاء الطلب</button>`;
+    $('zPwRoles').innerHTML = ROLES.map(([r, l]) => `<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed var(--border-subtle);font-size:12px"><span>${l}</span><span class="num-font" style="color:var(--text-secondary);font-size:11px">${fmtD(PA.roles && PA.roles[r] && PA.roles[r].updatedAt)}</span></div>`).join('');
+}
+window.zPwCancel = function () { if (pend) { try { pend.unsub && pend.unsub(); } catch (x) {} clearInterval(tick); const n = pend.n; pend = null; if (cloudDb) cloudDb.collection('pw_challenges').doc(n).delete().catch(() => {}); } drawPW(); };
+async function startChallenge(action, o) {
+    if (!enforceMasterAdminGuard()) return;
+    if (!cloudDb || !window.firebase) return toast('يلزم اتصال Firebase لإرسال رابط التحقق', 'danger');
+    if (pend) return toast('يوجد طلب تحقق قيد الانتظار، ألغِه أو انتظر انتهاءه', 'danger');
+    const tries = safeGet('cc_pw_send_log', []).filter(t => Date.now() - t < TTL); if (tries.length >= 5) return toast('عدد كبير من الطلبات، انتظر 10 دقائق', 'danger');
+    const target = norm(PA.devEmail || o.newEmail); if (!okMail(target)) return toast('بريد المطور غير صحيح', 'danger');
+    const n = rid(), now = Date.now(), ch = { action, role: o.role || '', newEmail: o.newEmail || '', email: target, createdAt: now, expiresAt: now + TTL, verified: false };
+    try {
+        await cloudDb.collection('pw_challenges').doc(n).set(ch);
+        await firebase.auth().sendSignInLinkToEmail(target, { url: baseUrl() + '?ccp=pwchange&n=' + n, handleCodeInApp: true });
+    } catch (x) { cloudDb.collection('pw_challenges').doc(n).delete().catch(() => {}); const M = { 'auth/operation-not-allowed': 'فعّل Email link من Firebase Console', 'auth/unauthorized-continue-uri': 'أضف دومين الموقع إلى Authorized domains في Firebase', 'auth/too-many-requests': 'محاولات كثيرة، حاول لاحقاً', 'auth/invalid-email': 'البريد غير صحيح' }; return toast(M[x && x.code] || ('تعذر إرسال الرابط: ' + ((x && (x.code || x.message)) || '')), 'danger'); }
+    tries.push(now); safeSet('cc_pw_send_log', tries);
+    pend = { n, action, role: o.role, pw: o.pw, newEmail: o.newEmail, target, expires: now + TTL };
+    pend.unsub = cloudDb.collection('pw_challenges').doc(n).onSnapshot(s => { const d = s.exists && s.data(); if (d && d.verified && norm(d.verifiedEmail) === target && Date.now() < d.expiresAt) finalize(); }, () => {});
+    clearInterval(tick); tick = setInterval(() => { if (!pend) return clearInterval(tick); if (Date.now() > pend.expires) { toast('انتهت صلاحية رابط التحقق', 'danger'); zPwCancel(); } else drawPW(); }, 1000);
+    drawPW(); toast('أرسلنا رابط التحقق إلى ' + mask(target), 'success');
+}
+async function finalize() {
+    const p = pend; if (!p || p.done) return; p.done = true; try { p.unsub && p.unsub(); } catch (x) {} clearInterval(tick); pend = null;
+    if (!isMasterAdminAuthorized()) { drawPW(); return toast('انتهت جلسة الإدارة، أعد المحاولة', 'danger'); }
+    const now = Date.now(); let patch;
+    if (p.action === 'pw') {
+        const h = await BASE_HASH(p.pw), dup = ROLES.find(([r]) => r !== p.role && ADMIN_HASHES[r] === h);
+        if (dup) { drawPW(); return toast('نفس كلمة السر مستخدمة لبوابة ' + dup[1] + '، اختر كلمة مختلفة', 'danger'); }
+        PA.roles = Object.assign({}, PA.roles); PA.roles[p.role] = { hash: h, updatedAt: now }; patch = { roles: { [p.role]: { hash: h, updatedAt: now } }, updatedAt: now };
+    } else { PA.devEmail = norm(p.newEmail); patch = { devEmail: PA.devEmail, updatedAt: now }; }
+    safeSet('cc_portal_auth', PA); applyPA();
+    try { await cloudDb.collection('settings').doc('portal_auth').set(patch, { merge: true }); toast(p.action === 'pw' ? 'تم تغيير كلمة سر البوابة ونشرها' : 'تم حفظ بريد المطور', 'success'); }
+    catch (x) { toast('تعذر النشر: ' + (x.code || x.message), 'danger'); }
+    cloudDb.collection('pw_challenges').doc(p.n).delete().catch(() => {}); drawPW(); if ($('zPwNew')) { $('zPwNew').value = $('zPwNew2').value = ''; }
+}
+window.zPwChange = function () {
+    const role = $('zPwRole').value, a = $('zPwNew').value, b = $('zPwNew2').value;
+    if (!PA.devEmail) return toast('حدد بريد المطور أولاً', 'danger'); if (a.length < 4) return toast('كلمة السر 4 خانات على الأقل', 'danger'); if (a !== b) return toast('كلمتا السر غير متطابقتين', 'danger');
+    startChallenge('pw', { role, pw: a });
+};
+window.zPwSetEmail = function () { const m = norm($('zPwEmailIn').value); if (!okMail(m)) return toast('أدخل بريداً صحيحاً', 'danger'); if (PA.devEmail && !confirm('سيُرسل رابط التحقق إلى البريد الحالي. تأكد أن البريد الجديد صحيح، ثم تابع.')) return; startChallenge('email', { newEmail: m }); };
+window.zPwToggle = function (on) { ['zPwNew', 'zPwNew2'].forEach(i => { $(i).type = on ? 'text' : 'password'; }); };
+
+/* صفحة المطور: تأكيد الرابط من البريد */
+async function runVerifier() {
+    if (window.__pwv) return; const q = new URLSearchParams(location.search); if (q.get('ccp') !== 'pwchange') return; window.__pwv = 1; const n = (q.get('n') || '').replace(/[^\w]/g, '');
+    for (let i = 0; i < 40 && !(window.firebase && cloudDb); i++) await sleep(400);
+    const ov = document.createElement('div'); ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#14070a;color:#fff;display:flex;align-items:center;justify-content:center;padding:18px;direction:rtl;font-family:var(--font-main)';
+    ov.innerHTML = `<div style="width:100%;max-width:380px;background:rgba(255,255,255,.08);border:1px solid rgba(230,194,138,.5);border-radius:22px;padding:22px;text-align:center"><div style="font-size:17px;font-weight:900;margin-bottom:6px">تأكيد هوية المطور</div><div id="zvMsg" style="font-size:12px;color:#eadcc6;line-height:1.8;margin-bottom:12px">أدخل بريدك الذي وصلك عليه الرابط لإكمال التحقق.</div>
+    <input id="zvEmail" type="email" dir="ltr" class="ios-input-field num-font" placeholder="name@gmail.com" style="margin-bottom:10px;background:rgba(0,0,0,.3);color:#fff"><button id="zvBtn" class="btn-brand-solid" style="background:#c59b63;color:#2a1408">تأكيد</button></div>`;
+    document.body.appendChild(ov); const msg = t => { $('zvMsg').textContent = t; };
+    const ERR = { 'auth/invalid-action-code': 'الرابط غير صالح أو استُخدم مسبقاً', 'auth/expired-action-code': 'انتهت صلاحية الرابط', 'auth/invalid-email': 'البريد لا يطابق الرابط', 'auth/network-request-failed': 'لا يوجد اتصال' };
+    $('zvBtn').onclick = async () => {
+        const email = norm($('zvEmail').value); if (!okMail(email)) return msg('أدخل بريداً صحيحاً');
+        $('zvBtn').disabled = true; const auth = firebase.auth();
+        try {
+            if (!auth.isSignInWithEmailLink(location.href)) throw { code: 'auth/invalid-action-code' };
+            await auth.signInWithEmailLink(email, location.href);
+            const ref = cloudDb.collection('pw_challenges').doc(n), s = await ref.get(), d = s.exists && s.data();
+            if (!d) throw { message: 'الطلب غير موجود أو أُلغي' }; if (Date.now() > d.expiresAt) throw { message: 'انتهت صلاحية الطلب' };
+            const u = auth.currentUser; if (norm(d.email) !== email || !u || norm(u.email) !== email) throw { message: 'هذا البريد غير مخوّل بإتمام الطلب' };
+            await ref.update({ verified: true, verifiedAt: Date.now(), verifiedEmail: d.email });
+            $('zvBtn').style.display = 'none'; $('zvEmail').style.display = 'none'; msg('تم التحقق بنجاح. ارجع إلى لوحة الإدارة وسيُكمل التغيير تلقائياً.');
+            try { await auth.signOut(); await auth.signInAnonymously(); } catch (x) {}
+            try { history.replaceState(null, '', baseUrl()); } catch (x) {}
+        } catch (x) { msg(ERR[x && x.code] || (x && x.message) || 'تعذر التحقق'); $('zvBtn').disabled = false; }
+    };
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const edit = $('admEditProdAvailable');
+    if (edit) edit.closest('label').insertAdjacentHTML('beforebegin', '<div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg-elevated);padding:10px 12px;border-radius:var(--radius-sm)"><span style="font-size:12px;font-weight:700">عرض الصورة</span><select class="ios-input-field" id="admEditProdFit" style="width:auto;padding:4px 8px;font-size:11px"><option value="cover">ملء الإطار (قص بسيط)</option><option value="contain">الصورة كاملة بدون قص</option></select></div>');
+    const sc = $('screen-master-admin') && $('screen-master-admin').querySelector('.scrollable-content');
+    if (sc) {
+        sc.insertAdjacentHTML('beforeend', `<div id="adminPanel-portalPasswords" class="admin-sub-panel"><div class="admin-panel-topbar"><button class="btn-brand-outline" style="padding:5px 10px;font-size:11px;" onclick="backToAdminHub()">→ الرئيسية</button><strong style="font-size:13.5px;color:var(--brand-primary);">كلمات سر البوابات</strong><div style="width:45px;"></div></div><div id="zPwBody">
+        <div class="clean-card"><div class="clean-title">بريد التحقق (المطور)</div><div style="font-size:11.5px;margin-bottom:8px">البريد الحالي: <span id="zPwEmailState"></span></div><div style="display:flex;gap:6px"><input type="email" dir="ltr" class="ios-input-field num-font" id="zPwEmailIn" placeholder="developer@gmail.com"><button class="btn-brand-outline" style="white-space:nowrap" onclick="zPwSetEmail()">حفظ</button></div>
+        <div style="font-size:10.5px;color:var(--text-secondary);margin-top:6px;line-height:1.7">أول مرة: يصل الرابط إلى البريد الجديد ليثبت أنه بريدك. عند تغييره لاحقاً يصل الرابط إلى البريد الحالي.</div></div>
+        <div class="clean-card"><div class="clean-title">تغيير كلمة سر بوابة</div><div style="display:flex;flex-direction:column;gap:8px"><select class="ios-input-field" id="zPwRole">${ROLES.map(([r, l]) => `<option value="${r}">${l}</option>`).join('')}</select>
+        <input type="password" class="ios-input-field" id="zPwNew" placeholder="كلمة السر الجديدة" autocomplete="new-password"><input type="password" class="ios-input-field" id="zPwNew2" placeholder="تأكيد كلمة السر" autocomplete="new-password">
+        <label style="font-size:11.5px;font-weight:700;display:flex;gap:6px;align-items:center"><input type="checkbox" onchange="zPwToggle(this.checked)">إظهار كلمة السر</label>
+        <button class="btn-brand-solid" onclick="zPwChange()">إرسال رابط التحقق إلى بريد المطور</button><div id="zPwPending" style="display:none;background:var(--bg-elevated);border:1px dashed var(--brand-primary);border-radius:12px;padding:10px"></div>
+        <div style="font-size:10.5px;color:var(--text-secondary);line-height:1.7">لا يوجد حد أدنى إلزامي سوى 4 خانات، لكن الكلمات القصيرة أسهل تخميناً. تُحفظ مشفرة (PBKDF2) ولا تُخزَّن كنص. بعد التغيير تنتهي صلاحية الكلمة القديمة لهذه البوابة.</div></div></div>
+        <div class="clean-card"><div class="clean-title">آخر تغيير لكل بوابة</div><div id="zPwRoles"></div></div></div></div>`);
+        const g = document.querySelector('[onclick="openAdminSubPanel(\'appSettings\')"]'); if (g) g.parentNode.insertAdjacentHTML('beforeend', `<div class="admin-module-card" onclick="openAdminSubPanel('portalPasswords')"><div class="admin-module-icon">${ICON('<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', 20)}</div><div><div style="font-size:13px;font-weight:800;color:var(--text-primary);">كلمات سر البوابات</div><div style="font-size:10px;color:var(--text-secondary);margin-top:2px;">تغيير بتحقق عبر بريد المطور</div></div></div>`);
+        const _o = window.openAdminSubPanel; window.openAdminSubPanel = function (k) { _o(k); if (k === 'portalPasswords' && $('adminPanel-portalPasswords').classList.contains('active')) drawPW();
+            if (k === 'portals' && $('zPortals') && !/manager/.test($('zPortals').innerHTML)) $('zPortals').insertAdjacentHTML('beforeend', `<div style="padding:10px 0"><div style="font-size:12.5px;font-weight:800">بوابة إدارة المحل</div><div class="num-font" style="font-size:10px;color:var(--text-secondary);word-break:break-all;margin:3px 0 6px">${e(getExternalPortalFullUrl('manager'))}</div><div style="display:flex;gap:6px"><button class="btn-brand-outline" style="font-size:11px" onclick="copyExternalPortalUrl('manager')">نسخ الرابط</button><button class="btn-brand-solid" style="width:auto;padding:6px 12px;font-size:11px" onclick="openExternalPortalInNewTab('manager')">فتح</button></div></div>`); };
+    }
+    const t = setInterval(() => { if (!cloudDb) return; clearInterval(t);
+        cloudDb.collection('settings').doc('portal_auth').onSnapshot(s => { PA = s.exists ? s.data() : {}; safeSet('cc_portal_auth', PA); applyPA(); drawPW(); paRes(); }, () => paRes()); }, 400);
+    if (new URLSearchParams(location.search).get('ccp') === 'pwchange') runVerifier();
+});
 })();
 </script>
 </body>
