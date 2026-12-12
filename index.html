@@ -12694,5 +12694,45 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 })();
 </script>
+    <script>
+/* =========================================================
+   P) الإشعارات الدائمة + مركز الإشعارات + تنبيهات الفروع القريبة + مواقع الفروع (خرائط جوجل) + روابط الموقع
+   ========================================================= */
+(function () {
+const $ = id => document.getElementById(id);
+const e = s => sanitizeText(String(s == null ? '' : s));
+const dec = s => String(s == null ? '' : s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#96;/g, '`').replace(/&amp;/g, '&');
+const slug = s => String(s).replace(/[^\w-]/g, '');
+const PR = document.documentElement.getAttribute('data-portal');
+const toast = (m, t) => showModernToast(m, t || 'info');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const FCM_VER = '10.14.1';
+const GO = ['screen-home', 'screen-order-tracking', 'screen-rewards', 'screen-loyalty-tiers', 'screen-feedback', 'screen-order-history', 'screen-invite-friend', 'screen-cart'];
+const GO_LABEL = { 'screen-home': 'المنيو', 'screen-order-tracking': 'تتبع الطلب', 'screen-rewards': 'متجر المكافآت', 'screen-loyalty-tiers': 'المستويات والمهام', 'screen-feedback': 'المساعدة والدعم', 'screen-order-history': 'الطلبات السابقة', 'screen-invite-friend': 'دعوة صديق', 'screen-cart': 'السلة' };
+const ico = (d, s) => `<svg width="${s || 16}" height="${s || 16}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I_PIN = '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>';
+const I_BELL = '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>';
+const I_LINK = '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>';
+
+/* ---------- الإعدادات ---------- */
+const PCD = { enabled: false, radius: 400, cooldownH: 8, dailyMax: 1, quietStart: 23, quietEnd: 7, title: '{branch} قريب منك', msgs: [
+    { id: 'pm1', slot: 'morning', text: 'صباح الخير! قهوة الصباح جاهزة في {branch}، وأنت على بعد {dist} فقط.' },
+    { id: 'pm2', slot: 'afternoon', text: 'استراحة قهوة أو كوب شاي كرك؟ {branch} قريب منك ({dist}).' },
+    { id: 'pm3', slot: 'evening', text: 'سهرة حلوة تبدأ بوافل أو كنافة طازجة من {branch}، تبعد عنك {dist}.' },
+    { id: 'pm4', slot: 'any', text: 'مررت بالقرب منا! {branch} على بعد {dist}، تعال اشرب قهوتك.' }] };
+let PC = Object.assign({}, PCD, safeGet('cc_prox_cfg', {}));
+if (!Array.isArray(PC.msgs) || !PC.msgs.length) PC.msgs = PCD.msgs;
+let PUSH = Object.assign({ vapidKey: '', serverReady: false }, safeGet('cc_push_cfg', {}));
+let SL = Object.assign({ siteUrl: '', links: [] }, safeGet('cc_site_links', {}));
+if (!Array.isArray(SL.links)) SL.links = [];
+
+/* ---------- خرائط جوجل ---------- */
+const hasC = b => !!b && b.lat !== undefined && b.lat !== null && b.lat !== '' && b.lng !== undefined && b.lng !== null && b.lng !== '' && isFinite(Number(b.lat)) && isFinite(Number(b.lng));
+const mapUrl = b => hasC(b) ? 'https://www.google.com/maps/search/?api=1&query=' + Number(b.lat) + ',' + Number(b.lng) : (/^https:\/\//.test((b && b.mapsUrl) || '') ? b.mapsUrl : '');
+const dirUrl = b => hasC(b) ? 'https://www.google.com/maps/dir/?api=1&destination=' + Number(b.lat) + ',' + Number(b.lng) : mapUrl(b);
+const MAPS_OK = /^https:\/\/((www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps)/i;
+function parseMaps(u) {
+    u = String(u || '').trim(); try { u = decodeURIComponent(u); } catch (x) {}
+    const R = [/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/, /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/, /[?&](?:q|ll|query|destination|center)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/, /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\
 </body>
 </html>
