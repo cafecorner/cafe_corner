@@ -12736,3 +12736,869 @@ function parseMaps(u) {
     const R = [/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/, /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/, /[?&](?:q|ll|query|destination|center)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/, /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\
 </body>
 </html>
+<script>
+/* =========================================================
+   P) الإشعارات الدائمة + مركز الإشعارات + تنبيهات الفروع القريبة + مواقع الفروع (خرائط جوجل) + روابط الموقع
+   ========================================================= */
+(function () {
+const $ = id => document.getElementById(id);
+const e = s => sanitizeText(String(s == null ? '' : s));
+const dec = s => String(s == null ? '' : s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#96;/g, '`').replace(/&amp;/g, '&');
+const slug = s => String(s).replace(/[^\w-]/g, '');
+const PR = document.documentElement.getAttribute('data-portal');
+const toast = (m, t) => showModernToast(m, t || 'info');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const FCM_VER = '10.14.1';
+const GO = ['screen-home', 'screen-order-tracking', 'screen-rewards', 'screen-loyalty-tiers', 'screen-feedback', 'screen-order-history', 'screen-invite-friend', 'screen-cart', 'screen-dinein'];
+const GO_LABEL = { 'screen-home': 'المنيو', 'screen-order-tracking': 'تتبع الطلب', 'screen-rewards': 'متجر المكافآت', 'screen-loyalty-tiers': 'المستويات والمهام', 'screen-feedback': 'المساعدة والدعم', 'screen-order-history': 'الطلبات السابقة', 'screen-invite-friend': 'دعوة صديق', 'screen-cart': 'السلة', 'screen-dinein': 'الصالة والحجز' };
+const ico = (d, s) => `<svg width="${s || 16}" height="${s || 16}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I_PIN = '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>';
+const I_BELL = '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>';
+const I_LINK = '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>';
+
+/* ---------- الإعدادات ---------- */
+const PCD = { enabled: false, radius: 400, cooldownH: 8, dailyMax: 1, quietStart: 23, quietEnd: 7, title: '{branch} قريب منك', msgs: [
+    { id: 'pm1', slot: 'morning', text: 'صباح الخير! قهوة الصباح جاهزة في {branch}، وأنت على بعد {dist} فقط.' },
+    { id: 'pm2', slot: 'afternoon', text: 'استراحة قهوة أو كوب شاي كرك؟ {branch} قريب منك ({dist}).' },
+    { id: 'pm3', slot: 'evening', text: 'سهرة حلوة تبدأ بوافل أو كنافة طازجة من {branch}، تبعد عنك {dist}.' },
+    { id: 'pm4', slot: 'any', text: 'مررت بالقرب منا! {branch} على بعد {dist}، تعال اشرب قهوتك.' }] };
+let PC = Object.assign({}, PCD, safeGet('cc_prox_cfg', {}));
+if (!Array.isArray(PC.msgs) || !PC.msgs.length) PC.msgs = PCD.msgs;
+let PUSH = Object.assign({ vapidKey: '', serverReady: false }, safeGet('cc_push_cfg', {}));
+let SL = Object.assign({ siteUrl: '', links: [] }, safeGet('cc_site_links', {}));
+if (!Array.isArray(SL.links)) SL.links = [];
+
+/* ---------- خرائط جوجل ---------- */
+const hasC = b => !!b && b.lat !== undefined && b.lat !== null && b.lat !== '' && b.lng !== undefined && b.lng !== null && b.lng !== '' && isFinite(Number(b.lat)) && isFinite(Number(b.lng));
+const mapUrl = b => hasC(b) ? 'https://www.google.com/maps/search/?api=1&query=' + Number(b.lat) + ',' + Number(b.lng) : (/^https:\/\//.test((b && b.mapsUrl) || '') ? b.mapsUrl : '');
+const dirUrl = b => hasC(b) ? 'https://www.google.com/maps/dir/?api=1&destination=' + Number(b.lat) + ',' + Number(b.lng) : mapUrl(b);
+const MAPS_OK = /^https:\/\/((www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps)/i;
+function parseMaps(u) {
+    u = String(u || '').trim(); try { u = decodeURIComponent(u); } catch (x) {}
+    const R = [/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/, /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/, /[?&](?:q|ll|query|destination|center)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/, /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/];
+    for (const r of R) { const m = u.match(r); if (m) { const la = parseFloat(m[1]), lo = parseFloat(m[2]); if (Math.abs(la) <= 90 && Math.abs(lo) <= 180) return { lat: la, lng: lo }; } }
+    return null;
+}
+function hav(la1, lo1, la2, lo2) {
+    const R = 6371000, t = x => x * Math.PI / 180, dl = t(la2 - la1), dg = t(lo2 - lo1);
+    const s = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(t(la1)) * Math.cos(t(la2)) * Math.sin(dg / 2) * Math.sin(dg / 2);
+    return 2 * R * Math.asin(Math.sqrt(s));
+}
+const fd = d => d < 1000 ? (Math.max(10, Math.round(d / 10) * 10) + ' متر') : ((d / 1000).toFixed(1) + ' كم');
+
+/* =========================================================
+   1) الإشعارات الخلفية (FCM)
+   ========================================================= */
+let msgLoad = null, lastSig = '', retryAt = 0, busy = false, staffCache = null, pushState = { ok: false, msg: 'غير مفعّل' };
+window.__ccPushOk = false;
+function loadMsg() {
+    if (window.firebase && firebase.messaging) return Promise.resolve();
+    if (msgLoad) return msgLoad;
+    msgLoad = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://www.gstatic.com/firebasejs/' + FCM_VER + '/firebase-messaging-compat.js'; s.onload = res; s.onerror = () => { msgLoad = null; rej(new Error('تعذر تحميل مكتبة الإشعارات')); }; document.head.appendChild(s); });
+    return msgLoad;
+}
+function staffInfo() {
+    const s = activeSecuritySession;
+    if (s && (s.role === 'master' || s.role === 'manager' || s.role === 'branch')) {
+        const o = { role: s.role, branchId: s.role === 'branch' ? Number(s.branchId) : null };
+        if (!staffCache || staffCache.role !== o.role || staffCache.branchId !== o.branchId) { staffCache = o; safeSet('cc_push_staff', o); }
+        return o;
+    }
+    if (staffCache === null) staffCache = safeGet('cc_push_staff', false);
+    return staffCache || null;
+}
+const sigNow = () => { const st = staffInfo(); return [Notification.permission, PUSH.vapidKey, st ? st.role + ':' + st.branchId : 'c', activeCustomer ? activeCustomer.phone : ''].join('|'); };
+async function registerPush() {
+    if (busy) return; busy = true;
+    try {
+        if (!('serviceWorker' in navigator) || !('Notification' in window) || !window.isSecureContext) { pushState = { ok: false, msg: 'المتصفح أو الرابط لا يدعم الإشعارات الخلفية (يلزم HTTPS)' }; return; }
+        if (Notification.permission !== 'granted') { window.__ccPushOk = false; pushState = { ok: false, msg: 'لم يتم السماح بالإشعارات بعد' }; return; }
+        if (!cloudDb) { lastSig = ''; retryAt = Date.now() + 5000; return; }
+        if (!PUSH.vapidKey) { pushState = { ok: false, msg: 'مفتاح VAPID غير مضاف في لوحة الإدارة' }; return; }
+        await loadMsg();
+        if (!(await Promise.resolve(firebase.messaging.isSupported()))) { pushState = { ok: false, msg: 'هذا المتصفح لا يدعم الإشعارات الخلفية' }; return; }
+        await navigator.serviceWorker.register('sw.js');
+        const reg = await Promise.race([navigator.serviceWorker.ready, sleep(12000).then(() => null)]);
+        if (!reg) throw new Error('تعذر تشغيل sw.js: تأكد أنه بجانب ملف الموقع');
+        const messaging = firebase.messaging();
+        const token = await messaging.getToken({ vapidKey: PUSH.vapidKey, serviceWorkerRegistration: reg });
+        if (!token) throw new Error('لم يُصدر المتصفح رمز إشعارات');
+        const st = staffInfo();
+        await cloudDb.collection('push_tokens').doc(token).set({ role: st ? st.role : 'customer', branchId: st && st.role === 'branch' ? st.branchId : null, phone: activeCustomer ? activeCustomer.phone : '', appUrl: location.origin + location.pathname, ua: navigator.userAgent.slice(0, 120), updatedAt: Date.now() });
+        if (safeGet('cc_push_token', '') !== token) { safeSet('cc_push_token', token); toast('تم تفعيل الإشعارات الدائمة على هذا الجهاز', 'success'); }
+        if (!window.__ccOnMsg) { window.__ccOnMsg = true; try { messaging.onMessage(() => {}); } catch (x) {} }
+        window.__ccPushOk = true; pushState = { ok: true, msg: 'الجهاز مسجّل لاستقبال الإشعارات' };
+    } catch (x) {
+        window.__ccPushOk = false; pushState = { ok: false, msg: String((x && (x.code || x.message)) || x).slice(0, 140) };
+        lastSig = ''; retryAt = Date.now() + 60000;
+    } finally { busy = false; }
+}
+function tickPush() { try { if (!('Notification' in window)) return; const sig = sigNow(); if (sig === lastSig || Date.now() < retryAt || busy) return; lastSig = sig; registerPush(); } catch (x) {} }
+setInterval(tickPush, 3000);
+const _en = window.omarEnableNotifications;
+if (typeof _en === 'function') window.omarEnableNotifications = async function () { const r = await _en.apply(this, arguments); lastSig = ''; retryAt = 0; return r; };
+
+/* تفادي تكرار الإشعار عندما يصل نفسه عبر الخادم (يعمل فقط بعد تأكيد نشر Functions من لوحة الإدارة) */
+(function () {
+    const P = window.ServiceWorkerRegistration && ServiceWorkerRegistration.prototype; if (!P || P.__ccp) return;
+    const orig = P.showNotification;
+    const covered = t => /^الطلب #/.test(t) || /^طلب جديد #/.test(t) || t === 'رسالة جديدة من عميل' || t === 'رد الموظف على رسالتك' || systemNotifications.some(n => n.push !== false && dec(n.title) === t);
+    P.showNotification = function (title, opts) {
+        try { if (window.__ccPushOk && PUSH.serverReady && !(opts && opts.data && (opts.data.go || opts.data.map)) && covered(String(title))) return Promise.resolve(); } catch (x) {}
+        return orig.apply(this, arguments);
+    };
+    P.__ccp = true;
+})();
+
+/* فتح الشاشة المطلوبة عند الضغط على الإشعار */
+function applyGo(go) { if (PR || GO.indexOf(go) < 0) return; try { navigateRouter(go); } catch (x) {} }
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { const d = ev.data || {}; if (d.type === 'cc-go') applyGo(d.go); });
+(function () { try { const u = new URL(location.href), g = u.searchParams.get('go'); if (g) { u.searchParams.delete('go'); history.replaceState(null, '', u.pathname + u.search + u.hash); setTimeout(() => applyGo(g), 900); } } catch (x) {} })();
+
+/* =========================================================
+   2) مركز إشعارات العميل (مرتب حسب النوع واليوم)
+   ========================================================= */
+const KINDS = { order: ['الطلبات', 'cart'], points: ['النقاط', 'award'], offer: ['العروض', 'tag'], reply: ['الرسائل', 'chat'], system: ['عام', 'bell'] };
+let NF = 'all';
+const kindOf = n => { if (n.kind && KINDS[n.kind]) return n.kind; const t = (n.title || '') + ' ' + (n.body || ''); if (/طلب|فاتورة/.test(t)) return 'order'; if (/نقطة|نقاط|مهمة|ترقية|فئة|مكافأة/.test(t)) return 'points'; if (/رد |رسالة|الدعم/.test(t)) return 'reply'; if (/خصم|عرض|كوبون|كود/.test(t)) return 'offer'; return 'system'; };
+const nState = () => Object.assign({ read: {}, hidden: {} }, safeGet('cc_notif_state_' + (activeCustomer ? activeCustomer.phone : 'guest'), {}));
+function dayLabel(ts) { const d = new Date(ts || 0), t = new Date(), y = new Date(); y.setDate(t.getDate() - 1); const k = x => x.toDateString(); return k(d) === k(t) ? 'اليوم' : k(d) === k(y) ? 'أمس' : d.toLocaleDateString('en-GB'); }
+function drawN() {
+    const c = $('customerNotificationsListContainer'); if (!c) return;
+    if (!activeCustomer) { c.innerHTML = '<div style="text-align:center;padding:24px;font-size:12px;color:var(--text-muted)">سجّل دخولك لعرض إشعاراتك.</div>'; return; }
+    const st = nState(), all = getCustomerTargetedNotifications().slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const cnt = k => all.filter(n => k === 'all' || kindOf(n) === k).length, list = all.filter(n => NF === 'all' || kindOf(n) === NF);
+    const chips = '<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin-bottom:6px">' + [['all', 'الكل']].concat(Object.keys(KINDS).map(k => [k, KINDS[k][0]])).map(([k, l]) => `<button class="cat-chip ${NF === k ? 'active' : ''}" style="padding:5px 12px;font-size:11px" onclick="zNfSet('${k}')">${l} <span class="num-font">(${cnt(k)})</span></button>`).join('') + '</div>';
+    const tools = all.length ? '<div style="display:flex;gap:6px;margin-bottom:8px"><button class="btn-brand-outline" style="flex:1;padding:6px;font-size:11px" onclick="zNtReadAll()">تحديد الكل كمقروء</button><button class="btn-brand-outline" style="flex:1;padding:6px;font-size:11px;color:var(--status-danger);border-color:var(--status-danger)" onclick="zNtClear()">مسح الكل</button></div>' : '';
+    let last = '', body = '';
+    list.forEach(n => {
+        const lb = dayLabel(n.createdAt); if (lb !== last) { last = lb; body += `<div style="font-size:10.5px;font-weight:800;color:var(--text-muted);margin:10px 0 2px">${e(lb)}</div>`; }
+        const k = kindOf(n), unread = !st.read[n.id], id = slug(n.id), tm = n.createdAt ? new Date(n.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+        body += `<div style="display:flex;gap:10px;padding:11px 0;border-bottom:1px solid var(--border-subtle)"><div style="width:36px;height:36px;border-radius:11px;background:${unread ? 'var(--brand-primary-light)' : 'var(--bg-elevated)'};color:var(--brand-primary);display:flex;align-items:center;justify-content:center;flex-shrink:0">${OMAR_IC(KINDS[k][1], 18)}</div>
+        <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:${unread ? 800 : 600}"><span>${unread ? '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--status-danger);margin-inline-end:6px"></span>' : ''}${e(n.title)}</span><span class="num-font" style="font-size:10px;color:var(--text-muted);flex-shrink:0">${tm}</span></div>
+        <div style="font-size:11.5px;margin-top:3px;line-height:1.7;color:var(--text-secondary);white-space:pre-line">${e(n.body)}</div>
+        <div style="display:flex;gap:6px;margin-top:7px">${GO.indexOf(n.go) >= 0 ? `<button class="btn-brand-solid" style="width:auto;padding:4px 12px;font-size:10.5px" onclick="zNtOpen('${id}')">${e(GO_LABEL[n.go])}</button>` : ''}${unread ? `<button class="btn-brand-outline" style="padding:3px 10px;font-size:10.5px" onclick="zNtRead('${id}')">مقروء</button>` : ''}<button class="btn-brand-outline" style="padding:3px 10px;font-size:10.5px" onclick="zNtDel('${id}')">حذف</button></div></div></div>`;
+    });
+    c.innerHTML = chips + tools + (body || '<div style="text-align:center;padding:24px;font-size:12px;color:var(--text-muted)">لا توجد إشعارات في هذا القسم.</div>');
+}
+window.zNfSet = k => { NF = k; drawN(); };
+window.zNtOpen = id => { const n = getCustomerTargetedNotifications().find(x => slug(x.id) === id); if (!n) return; if (typeof zNtRead === 'function') zNtRead(id); $('modalCustomerNotifications').style.display = 'none'; applyGo(n.go); };
+window.openCustomerNotificationsModal = function () { drawN(); $('modalCustomerNotifications').style.display = 'flex'; };
+['zNtRead', 'zNtDel', 'zNtReadAll', 'zNtClear'].forEach(n => { const f = window[n]; if (typeof f !== 'function') return; window[n] = function () { const r = f.apply(this, arguments); drawN(); return r; }; });
+
+/* =========================================================
+   3) تنبيهات الفروع القريبة (الموقع يُحسب على جهاز العميل ولا يُرسل لأي خادم)
+   ========================================================= */
+let watchId = null, lastEval = 0;
+const optin = () => safeGet('cc_prox_optin', false) === true;
+const slotOf = h => h >= 5 && h < 11 ? 'morning' : h >= 11 && h < 17 ? 'afternoon' : 'evening';
+const inQuiet = h => { const a = Number(PC.quietStart), b = Number(PC.quietEnd); return a === b ? false : (a > b ? (h >= a || h < b) : (h >= a && h < b)); };
+function nearest() { const p = window.__ccPos; if (!p) return null; let best = null; branchesContacts.forEach(b => { if (!hasC(b)) return; const d = hav(p.lat, p.lng, Number(b.lat), Number(b.lng)); if (!best || d < best.d) best = { b, d }; }); return best; }
+function pickMsg() { const s = slotOf(new Date().getHours()), a = PC.msgs.filter(m => m.slot === s), z = PC.msgs.filter(m => m.slot === 'any'), pool = a.length ? a.concat(z) : (z.length ? z : PC.msgs); return pool[Math.floor(Math.random() * pool.length)]; }
+async function nudge(b, d) {
+    const m = pickMsg(), fill = t => dec(t).replace(/\{branch\}/g, b.name).replace(/\{dist\}/g, fd(d));
+    const title = fill(PC.title || PCD.title), text = fill(m.text);
+    const bg = document.hidden || !document.hasFocus();
+    if (bg && 'Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
+        try { const reg = await navigator.serviceWorker.getRegistration(); if (reg) { await reg.showNotification(title, { body: text, tag: 'prox-' + b.id, renotify: true, dir: 'rtl', lang: 'ar', data: { go: 'screen-home', map: dirUrl(b) }, actions: [{ action: 'order', title: 'اطلب الآن' }, { action: 'map', title: 'الاتجاهات' }] }); return; } } catch (x) {}
+    }
+    omarNotify({ type: 'info', title, body: text, go: () => navigateRouter('screen-home') });
+}
+function evalProx() {
+    if (PR || !PC.enabled || !optin() || activeSecuritySession) return;
+    const pos = window.__ccPos, n = nearest(); if (!pos || !n || pos.acc > 600 || n.d > Number(PC.radius || 400)) return;
+    const now = Date.now(), h = new Date().getHours(), day = getTodayIsoDate(), log = safeGet('cc_prox_log', {});
+    if (inQuiet(h)) return;
+    if (log.day !== day) { log.day = day; log.count = 0; }
+    if (log.count >= Number(PC.dailyMax || 1)) return;
+    log.b = log.b || {}; if (log.b[n.b.id] && now - log.b[n.b.id] < Number(PC.cooldownH || 8) * 3600000) return;
+    if (activeCustomer && activeOrdersList.some(o => o.customerPhone === activeCustomer.phone && o.status !== 'completed' && o.status !== 'cancelled')) return;
+    log.b[n.b.id] = now; log.count++; safeSet('cc_prox_log', log);
+    nudge(n.b, n.d);
+}
+function onPos(p) { const now = Date.now(); window.__ccPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, at: now }; if (now - lastEval < 20000) return; lastEval = now; evalProx(); }
+function onGeoErr(er) { if (er && er.code === 1) { safeSet('cc_prox_optin', false); stopProx(); syncRows(); toast('تم رفض إذن الموقع. يمكنك تفعيله من إعدادات المتصفح', 'danger'); } }
+function startProx() { if (PR || watchId !== null || !navigator.geolocation || !PC.enabled || !optin()) return; try { watchId = navigator.geolocation.watchPosition(onPos, onGeoErr, { enableHighAccuracy: false, maximumAge: 120000, timeout: 30000 }); } catch (x) {} }
+function stopProx() { if (watchId !== null) { try { navigator.geolocation.clearWatch(watchId); } catch (x) {} watchId = null; } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && watchId !== null) lastEval = 0; });
+window.zProxToggle = function (on) {
+    if (!on) { safeSet('cc_prox_optin', false); stopProx(); syncRows(); return toast('تم إيقاف تنبيهات الفروع القريبة'); }
+    if (!navigator.geolocation || !window.isSecureContext) { syncRows(); return toast('المتصفح لا يدعم تحديد الموقع أو الرابط غير آمن', 'danger'); }
+    navigator.geolocation.getCurrentPosition(p => { safeSet('cc_prox_optin', true); safeSet('cc_prox_decided', true); onPos(p); startProx(); syncRows(); drawBar(); toast('تم تفعيل تنبيهات الفروع القريبة', 'success'); if ('Notification' in window && Notification.permission === 'default' && typeof omarEnableNotifications === 'function') omarEnableNotifications(); },
+        er => { safeSet('cc_prox_optin', false); syncRows(); toast(er && er.code === 1 ? 'تم رفض إذن الموقع' : 'تعذر تحديد موقعك', 'danger'); }, { timeout: 15000, maximumAge: 60000 });
+};
+window.zProxLater = function () { safeSet('cc_prox_decided', true); drawBar(); };
+
+/* شريط عرض التفعيل + صفوف القائمة الجانبية */
+const css = document.createElement('style');
+css.textContent = `#zProxBar{position:fixed;bottom:205px;left:50%;transform:translateX(-50%);width:min(440px,calc(100% - 20px));z-index:2147482000;display:none;direction:rtl;background:#18181b;color:#fff;border:1px solid #c59b63;border-radius:14px;padding:10px 12px;font-size:12px;align-items:center;justify-content:space-between;gap:8px}
+.zs-row{display:flex;align-items:center;gap:10px;padding:11px 18px;background:var(--bg-surface);border-bottom:1px solid var(--border-subtle);font-size:12.5px;font-weight:600;color:var(--text-primary);text-decoration:none}
+.zs-sec{font-size:11px;font-weight:700;color:var(--text-muted);margin:16px 18px 6px}
+.zn-box{background:var(--bg-elevated);border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.9}
+.zn-box b{color:var(--brand-primary)}.zn-ok{color:var(--status-success);font-weight:800}.zn-no{color:var(--status-danger);font-weight:800}
+.zn-prev{border:1px solid rgba(197,155,99,.55);background:#18181b;color:#fff;border-radius:14px;padding:10px 12px;direction:rtl}
+.zn-prev b{display:block;font-size:12.5px}.zn-prev span{display:block;font-size:11.5px;color:#d4d4d8;margin-top:2px;white-space:pre-line}`;
+document.head.appendChild(css);
+const bar = document.createElement('div'); bar.id = 'zProxBar';
+bar.innerHTML = '<span>فعّل تنبيهات الفروع القريبة لتصلك دعوة قهوة عندما تكون بجوارنا (موقعك لا يغادر جهازك)</span><span style="display:flex;gap:6px"><button class="btn-brand-solid" style="width:auto;padding:5px 12px;font-size:11px" onclick="zProxToggle(true)">تفعيل</button><button class="btn-brand-outline" style="padding:5px 10px;font-size:11px;color:#fff;border-color:#71717a" onclick="zProxLater()">لاحقاً</button></span>';
+document.body.appendChild(bar);
+function drawBar() {
+    const busyUi = $('zIntro') || ($('omarTour') && $('omarTour').classList.contains('on'));
+    const need = !PR && PC.enabled && activeCustomer && !optin() && !safeGet('cc_prox_decided', false) && 'geolocation' in navigator && branchesContacts.some(hasC) && !busyUi;
+    bar.style.display = need ? 'flex' : 'none';
+}
+function syncRows() {
+    const row = $('zProxRow'); if (row) { row.style.display = (PC.enabled && branchesContacts.some(hasC) && !PR) ? '' : 'none'; const t = $('zProxToggle'); if (t) t.checked = optin(); const s = $('zProxSub'); if (s) s.textContent = optin() ? 'مفعّلة (الموقع يُحسب على جهازك فقط)' : 'اضغط للتفعيل'; }
+    const d = $('zDevSub'); if (d) { const on = 'Notification' in window && Notification.permission === 'granted'; d.textContent = !('Notification' in window) ? 'غير مدعومة في هذا المتصفح' : !on ? 'غير مفعّلة' : (window.__ccPushOk && PUSH.serverReady ? 'مفعّلة حتى عند إغلاق المتصفح' : 'مفعّلة أثناء فتح الموقع'); }
+}
+function drawSocial() {
+    const el = $('zSocial'); if (!el) return;
+    const ok = SL.links.filter(l => /^https:\/\//.test(l.url || ''));
+    el.innerHTML = ok.length ? '<div class="zs-sec">تابعنا</div>' + ok.map(l => `<a class="zs-row" href="${e(l.url)}" target="_blank" rel="noopener noreferrer">${ico(I_LINK, 18)}<span>${e(l.label || l.url)}</span></a>`).join('') : '';
+}
+setInterval(() => { try { drawBar(); syncRows(); } catch (x) {} }, 3000);
+
+/* =========================================================
+   4) روابط الموقع
+   ========================================================= */
+const siteBase = () => { const u = String(SL.siteUrl || '').trim(); return /^https:\/\//.test(u) ? u.replace(/[?#].*$/, '') : location.origin + location.pathname; };
+window.getExternalPortalFullUrl = function (t) {
+    const b = siteBase();
+    if (t === 'kafarsum') return b + '?portal=kafarsum#branch-kafarsum';
+    if (t === 'sama') return b + '?portal=sama#branch-sama';
+    if (t === 'manager') return b + '?portal=manager#manager';
+    return b + '?portal=admin#admin';
+};
+window.shareReferralViaWhatsApp = function () {
+    if (!activeCustomer) return; ensureCustomerReferralCodeExists(activeCustomer);
+    const msg = 'سجل في تطبيق كافيه كورنر واستخدم رمز الدعوة الخاص بي (' + activeCustomer.code + ') لتحصل على ' + (loyaltyRules.referralBonus || 150) + ' نقطة مجانية عند أول طلب!\n' + siteBase();
+    window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+};
+
+/* =========================================================
+   5) لوحة الإدارة
+   ========================================================= */
+const pubd = (label, t0) => { if (typeof omarPublished === 'function') omarPublished(label, t0); };
+const cloudSet = (doc, obj, label, t0) => { if (cloudDb) cloudDb.collection('settings').doc(doc).set(obj).then(() => pubd(label, t0)).catch(err => toast('فشل النشر: ' + (err.code || err.message), 'danger')); else toast('حُفظ على هذا الجهاز فقط', 'danger'); };
+let PXW = [];
+const inp = (id, label, extra) => `<label style="font-size:11px;font-weight:700;display:block">${label}<input class="ios-input-field num-font" id="${id}" ${extra || ''}></label>`;
+
+function drawNH() {
+    if (!$('zNhStatus')) return;
+    const perm = ('Notification' in window) ? Notification.permission : 'unsupported', st = staffInfo(), tok = safeGet('cc_push_token', '');
+    const row = (l, v, ok) => `<div style="display:flex;justify-content:space-between;gap:8px"><span>${l}</span><span class="${ok === true ? 'zn-ok' : ok === false ? 'zn-no' : ''}">${v}</span></div>`;
+    $('zNhStatus').innerHTML = row('إذن الإشعارات', perm === 'granted' ? 'مسموح' : perm === 'denied' ? 'محجوب' : perm === 'unsupported' ? 'غير مدعوم' : 'لم يُطلب', perm === 'granted') + row('تسجيل الجهاز', tok ? 'مسجّل' : 'غير مسجّل', !!tok) + row('الحالة', e(pushState.msg), pushState.ok) +
+        row('مفتاح VAPID', PUSH.vapidKey ? 'موجود' : 'ناقص', !!PUSH.vapidKey) + row('الإرسال الخلفي (Functions)', PUSH.serverReady ? 'مفعّل' : 'غير مفعّل', PUSH.serverReady) + row('تنبيهات الإدارة على هذا الجهاز', st ? 'مفعّلة (' + e(st.role) + ')' : 'غير مفعّلة');
+    $('zNhVapid').value = PUSH.vapidKey || ''; $('zNhReady').checked = !!PUSH.serverReady;
+    branchesContacts.forEach((b, i) => { if (!$('zBl_' + i)) return; $('zBl_' + i).value = hasC(b) ? Number(b.lat) : ''; $('zBg_' + i).value = hasC(b) ? Number(b.lng) : ''; $('zBu_' + i).value = b.mapsUrl || ''; });
+    $('zPxOn').checked = !!PC.enabled; $('zPxRadius').value = PC.radius; $('zPxCool').value = PC.cooldownH; $('zPxMax').value = PC.dailyMax; $('zPxQs').value = PC.quietStart; $('zPxQe').value = PC.quietEnd; $('zPxTitle').value = dec(PC.title || '');
+    PXW = PC.msgs.map(m => ({ id: m.id, slot: m.slot, text: dec(m.text) })); drawMsgs(); bcPrev();
+}
+const SLOTS = [['any', 'أي وقت'], ['morning', 'الصباح (5–11)'], ['afternoon', 'بعد الظهر (11–17)'], ['evening', 'المساء (17–23)']];
+function readMsgs() { const rows = document.querySelectorAll('#zPxMsgs .zpx'); if (rows.length) PXW = [...rows].map((r, i) => ({ id: (PXW[i] && PXW[i].id) || 'pm' + Date.now() + i, slot: r.querySelector('select').value, text: r.querySelector('textarea').value })); }
+function drawMsgs() { $('zPxMsgs').innerHTML = PXW.map((m, i) => `<div class="zpx" style="border:1px solid var(--border-subtle);border-radius:12px;padding:8px;margin-bottom:8px"><div style="display:flex;gap:6px;margin-bottom:6px"><select class="ios-input-field" style="flex:1">${SLOTS.map(([k, l]) => `<option value="${k}" ${m.slot === k ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="btn-brand-outline" style="padding:4px 10px;font-size:11px;color:var(--status-danger);border-color:var(--status-danger)" onclick="zPxDel(${i})">حذف</button></div><textarea class="ios-textarea-field" style="height:58px" maxlength="160">${e(m.text)}</textarea></div>`).join(''); }
+window.zPxAdd = function () { readMsgs(); if (PXW.length >= 12) return toast('الحد الأقصى 12 رسالة', 'danger'); PXW.push({ id: 'pm' + Date.now(), slot: 'any', text: '' }); drawMsgs(); };
+window.zPxDel = function (i) { readMsgs(); if (PXW.length <= 1) return toast('يجب بقاء رسالة واحدة على الأقل', 'danger'); PXW.splice(i, 1); drawMsgs(); };
+window.zPxSave = function () {
+    if (!enforceMasterAdminGuard()) return; readMsgs();
+    const n = (id, a, b, def) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(b, Math.max(a, v)) : def; };
+    const msgs = PXW.map(m => ({ id: slug(m.id), slot: SLOTS.some(s => s[0] === m.slot) ? m.slot : 'any', text: sanitizeText(m.text).slice(0, 160) })).filter(m => m.text);
+    if (!msgs.length) return toast('أضف رسالة واحدة على الأقل', 'danger');
+    const t0 = Date.now();
+    PC = { enabled: $('zPxOn').checked, radius: Math.round(n('zPxRadius', 50, 5000, 400)), cooldownH: n('zPxCool', 1, 72, 8), dailyMax: Math.round(n('zPxMax', 1, 5, 1)), quietStart: Math.round(n('zPxQs', 0, 23, 23)), quietEnd: Math.round(n('zPxQe', 0, 23, 7)), title: sanitizeText($('zPxTitle').value).slice(0, 60) || PCD.title, msgs, updatedAt: stampLocalModification('prox_cfg') };
+    safeSet('cc_prox_cfg', PC); cloudSet('proximity_config', PC, 'إعدادات التنبيهات القريبة', t0); if (PC.enabled) startProx(); else stopProx(); syncRows(); drawBar(); drawNH();
+    if (PC.enabled && !branchesContacts.some(hasC)) toast('لن تعمل التنبيهات حتى تحدد موقع فرع واحد على الأقل', 'info');
+};
+window.zPxTest = function (i) { const b = branchesContacts[i]; if (!b) return; nudge(b, 250); toast('أُرسلت تجربة تنبيه قريب من ' + b.name, 'info'); };
+
+window.zBrParse = function (i) {
+    const r = parseMaps($('zBu_' + i).value);
+    if (!r) return toast('لم أجد إحداثيات في الرابط. الصق الرابط الكامل من خرائط جوجل (وليس المختصر) أو اكتب الإحداثيات', 'danger');
+    $('zBl_' + i).value = r.lat; $('zBg_' + i).value = r.lng;
+    if (r.lat < 29 || r.lat > 33.5 || r.lng < 34.8 || r.lng > 39.4) toast('الموقع خارج الأردن، تأكد من الرابط', 'info'); else toast('تم استخراج الإحداثيات', 'success');
+};
+window.zBrHere = function (i) {
+    if (!navigator.geolocation) return toast('المتصفح لا يدعم تحديد الموقع', 'danger'); toast('جارٍ تحديد موقعك...', 'info');
+    navigator.geolocation.getCurrentPosition(p => { $('zBl_' + i).value = p.coords.latitude.toFixed(6); $('zBg_' + i).value = p.coords.longitude.toFixed(6); toast('تم أخذ موقعك الحالي (دقة ' + Math.round(p.coords.accuracy) + ' متر). اضغط حفظ', 'success'); }, () => toast('تعذر تحديد الموقع، اسمح بالوصول للموقع', 'danger'), { enableHighAccuracy: true, timeout: 20000 });
+};
+window.zBrOpen = function (i) { const la = parseFloat($('zBl_' + i).value), lo = parseFloat($('zBg_' + i).value); if (!isFinite(la) || !isFinite(lo)) return toast('أدخل الإحداثيات أولاً', 'danger'); window.open('https://www.google.com/maps/search/?api=1&query=' + la + ',' + lo, '_blank', 'noopener'); };
+window.zBrSave = function () {
+    if (!enforceMasterAdminGuard()) return; const out = [];
+    for (let i = 0; i < branchesContacts.length; i++) {
+        const la = $('zBl_' + i).value.trim(), lo = $('zBg_' + i).value.trim(), u = $('zBu_' + i).value.trim(), o = { i, u: '' };
+        if (la || lo) { const a = parseFloat(la), b = parseFloat(lo); if (!isFinite(a) || !isFinite(b) || Math.abs(a) > 90 || Math.abs(b) > 180) return toast('إحداثيات ' + branchesContacts[i].name + ' غير صحيحة', 'danger'); o.lat = a; o.lng = b; }
+        if (u) { if (!MAPS_OK.test(u)) return toast('رابط الخرائط يجب أن يكون من خرائط جوجل (https)', 'danger'); o.u = u; }
+        out.push(o);
+    }
+    const t0 = Date.now();
+    out.forEach(o => { const b = branchesContacts[o.i]; if (o.lat !== undefined) { b.lat = o.lat; b.lng = o.lng; } else { delete b.lat; delete b.lng; } if (o.u) b.mapsUrl = o.u; else delete b.mapsUrl; });
+    syncBranchesAndZonesOnline(); pubd('مواقع الفروع', t0); syncRows(); drawBar(); startProx();
+};
+
+window.zPushSaveCfg = function () {
+    if (!enforceMasterAdminGuard()) return; const v = $('zNhVapid').value.trim();
+    if (v && !/^[A-Za-z0-9_-]{60,120}$/.test(v)) return toast('مفتاح VAPID غير صحيح (يظهر في Firebase: Cloud Messaging ثم Web Push certificates)', 'danger');
+    const t0 = Date.now(); PUSH = { vapidKey: v, serverReady: $('zNhReady').checked, updatedAt: stampLocalModification('push_cfg') }; safeSet('cc_push_cfg', PUSH); cloudSet('push_config', PUSH, 'إعدادات الإشعارات الخلفية', t0); lastSig = ''; retryAt = 0; drawNH();
+};
+window.zPushTest = async function () {
+    const tok = safeGet('cc_push_token', ''); if (!tok) return toast('فعّل الإشعارات وسجّل هذا الجهاز أولاً', 'danger');
+    if (!cloudDb) return toast('لا يوجد اتصال سحابي', 'danger');
+    try { await cloudDb.collection('push_tests').add({ token: tok, createdAt: Date.now() }); toast('أُرسل طلب التجربة. أغلق التبويب وانتظر ثواني ليصلك الإشعار الخلفي', 'success'); } catch (x) { toast('تعذر الإرسال: ' + (x.code || x.message), 'danger'); }
+};
+window.zPushStaffOff = function () { safeSet('cc_push_staff', false); staffCache = false; lastSig = ''; retryAt = 0; toast('تم إيقاف تنبيهات الإدارة على هذا الجهاز', 'success'); setTimeout(drawNH, 800); };
+
+function bcPrev() { const el = $('zBcPrev'); if (el) el.innerHTML = `<b>${e($('zBcTitle').value) || 'عنوان الإشعار'}</b><span>${e($('zBcBody').value) || 'نص الإشعار يظهر هنا'}</span>`; }
+window.zBcSend = function () {
+    if (!enforceMasterAdminGuard()) return;
+    const title = sanitizeText($('zBcTitle').value), body = sanitizeText($('zBcBody').value), kind = $('zBcKind').value, go = $('zBcGo').value;
+    if (!title || !body) return toast('أدخل عنوان الإشعار ونصه', 'danger'); if (title.length > 70 || body.length > 240) return toast('العنوان حتى 70 حرفاً والنص حتى 240', 'danger');
+    const t0 = Date.now(), n = { id: 'nt_' + Date.now(), targetPhone: 'all', title, body, kind: KINDS[kind] ? kind : 'offer', go: GO.indexOf(go) >= 0 ? go : '', dateStr: new Date().toLocaleDateString('ar-JO'), createdAt: Date.now() };
+    systemNotifications.unshift(n); safeSet('cc_notifications', systemNotifications);
+    if (cloudDb) cloudDb.collection('notifications').doc(n.id).set(n).then(() => pubd('الإشعار لجميع العملاء', t0)).catch(err => toast('فشل الإرسال: ' + (err.code || err.message), 'danger')); else toast('حُفظ محلياً فقط', 'danger');
+    try { updateCustomerNotifBadge(); } catch (x) {}
+    $('zBcTitle').value = ''; $('zBcBody').value = ''; bcPrev();
+};
+window.sendAdminBroadcastNotification = function () { if (!enforceMasterAdminGuard()) return; $('zBcTitle').value = $('admBroadcastTitle').value; $('zBcBody').value = $('admBroadcastBody').value; $('zBcKind').value = 'offer'; $('zBcGo').value = ''; zBcSend(); $('admBroadcastTitle').value = ''; $('admBroadcastBody').value = ''; };
+
+/* لوحة روابط الموقع */
+const LK = [['website', 'الموقع'], ['instagram', 'إنستغرام'], ['facebook', 'فيسبوك'], ['tiktok', 'تيك توك'], ['whatsapp', 'واتساب'], ['maps', 'خرائط جوجل'], ['other', 'أخرى']];
+let SLW = [];
+function readLinks() { const rows = document.querySelectorAll('#zSlRows .zsl'); if (rows.length) SLW = [...rows].map(r => ({ kind: r.querySelector('select').value, label: r.children[1].value, url: r.children[2].value.trim() })); }
+function drawLinks() { $('zSlRows').innerHTML = SLW.map((l, i) => `<div class="zsl" style="display:grid;grid-template-columns:96px 1fr;gap:6px;margin-bottom:10px;border-bottom:1px dashed var(--border-subtle);padding-bottom:10px"><select class="ios-input-field" style="padding:6px">${LK.map(([k, t]) => `<option value="${k}" ${l.kind === k ? 'selected' : ''}>${t}</option>`).join('')}</select><input class="ios-input-field" placeholder="الاسم الظاهر للعميل" value="${e(l.label)}" maxlength="40"><input class="ios-input-field num-font" dir="ltr" placeholder="https://..." value="${e(l.url)}" style="grid-column:1 / 3"><button class="btn-brand-outline" style="grid-column:1 / 3;padding:4px;font-size:11px;color:var(--status-danger);border-color:var(--status-danger)" onclick="zSlDel(${i})">حذف الرابط</button></div>`).join('') || '<div style="font-size:11.5px;color:var(--text-muted);text-align:center;padding:10px">لا توجد روابط. أضف رابطاً.</div>'; }
+function drawSL() {
+    if (!$('zSlSite')) return; $('zSlSite').value = SL.siteUrl || ''; SLW = SL.links.map(l => Object.assign({}, l)); drawLinks();
+    $('zSlHint').innerHTML = 'الرابط المعتمد الآن: <b class="num-font" dir="ltr">' + e(siteBase()) + '</b>' + (SL.siteUrl && SL.siteUrl.replace(/[?#].*$/, '').indexOf(location.origin) !== 0 ? '<div class="zn-no">تنبيه: الرابط المحفوظ يختلف عن عنوان الصفحة المفتوحة الآن.</div>' : '');
+}
+window.zSlAdd = function () { readLinks(); if (SLW.length >= 12) return toast('الحد الأقصى 12 رابطاً', 'danger'); SLW.push({ kind: 'website', label: '', url: '' }); drawLinks(); };
+window.zSlDel = function (i) { readLinks(); SLW.splice(i, 1); drawLinks(); };
+window.zSlUseCurrent = function () { $('zSlSite').value = location.origin + location.pathname; };
+window.zSlSave = function () {
+    if (!enforceMasterAdminGuard()) return; readLinks();
+    const site = $('zSlSite').value.trim(); if (site && !/^https:\/\/[^\s]+\.[^\s]+/.test(site)) return toast('رابط الموقع يجب أن يبدأ بـ https://', 'danger');
+    const links = [];
+    for (const l of SLW) { if (!l.url && !l.label) continue; if (!/^https:\/\/[^\s"'<>]+$/.test(l.url)) return toast('كل رابط يجب أن يبدأ بـ https:// وبدون مسافات', 'danger'); links.push({ kind: LK.some(k => k[0] === l.kind) ? l.kind : 'other', label: sanitizeText(l.label).slice(0, 40), url: l.url }); }
+    const t0 = Date.now(); SL = { siteUrl: site, links, updatedAt: stampLocalModification('site_links') }; safeSet('cc_site_links', SL); cloudSet('site_links', SL, 'روابط الموقع', t0); drawSocial(); drawSL();
+};
+
+/* ---------- ربط الواجهة ---------- */
+document.addEventListener('DOMContentLoaded', () => {
+    const sc = $('screen-master-admin') && $('screen-master-admin').querySelector('.scrollable-content');
+    if (sc) {
+        sc.insertAdjacentHTML('beforeend', `<div id="adminPanel-notifyHub" class="admin-sub-panel"><div class="admin-panel-topbar"><button class="btn-brand-outline" style="padding:5px 10px;font-size:11px;" onclick="backToAdminHub()">→ الرئيسية</button><strong style="font-size:13.5px;color:var(--brand-primary);">الإشعارات والموقع</strong><div style="width:45px;"></div></div>
+        <div class="clean-card"><div class="clean-title">حالة هذا الجهاز</div><div class="zn-box" id="zNhStatus"></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn-brand-solid" style="width:auto;padding:7px 12px;font-size:11.5px" onclick="omarEnableNotifications()">تفعيل الإشعارات</button><button class="btn-brand-outline" style="padding:7px 12px;font-size:11.5px" onclick="zPushTest()">تجربة إشعار خلفي</button><button class="btn-brand-outline" style="padding:7px 12px;font-size:11.5px" onclick="omarTestNotify()">تجربة داخل الموقع</button><button class="btn-brand-outline" style="padding:7px 12px;font-size:11.5px;color:var(--status-danger);border-color:var(--status-danger)" onclick="zPushStaffOff()">إيقاف تنبيهات الإدارة هنا</button></div></div>
+        <div class="clean-card"><div class="clean-title">إعداد الإرسال الخلفي (حتى عند إغلاق المتصفح)</div><div style="display:flex;flex-direction:column;gap:8px"><label style="font-size:11px;font-weight:700">مفتاح VAPID العام<input class="ios-input-field num-font" id="zNhVapid" dir="ltr" placeholder="B..." autocomplete="off"></label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700"><input type="checkbox" id="zNhReady">تم نشر Cloud Functions (يمنع تكرار الإشعار)</label><button class="btn-brand-solid" onclick="zPushSaveCfg()">حفظ ونشر</button>
+        <div style="font-size:10.5px;color:var(--text-secondary);line-height:1.8">يُنشأ المفتاح من Firebase Console: Project settings ثم Cloud Messaging ثم Web Push certificates. الإرسال الخلفي يحتاج رفع ملف sw.js ونشر مجلد functions كما في ملف التعليمات.</div></div></div>
+        <div class="clean-card"><div class="clean-title">مواقع الفروع على خرائط جوجل</div><div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:8px;line-height:1.8">الصق الرابط الكامل لموقع الفرع من خرائط جوجل ثم "استخراج الإحداثيات"، أو اضغط "موقعي الحالي" وأنت داخل الفرع. الروابط المختصرة (maps.app.goo.gl) لا يمكن قراءتها تلقائياً، افتحها أولاً وانسخ الرابط الطويل.</div><div id="zBrBox"></div><button class="btn-brand-solid" onclick="zBrSave()">حفظ مواقع الفروع</button></div>
+        <div class="clean-card"><div class="clean-title">تنبيهات الفروع القريبة</div><div style="display:flex;flex-direction:column;gap:8px">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800"><input type="checkbox" id="zPxOn">تفعيل الميزة للعملاء</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${inp('zPxRadius', 'المسافة (متر)', 'type="number" min="50" max="5000"')}${inp('zPxCool', 'ساعات بين تنبيهين لنفس الفرع', 'type="number" min="1" max="72"')}${inp('zPxMax', 'أقصى عدد يومياً', 'type="number" min="1" max="5"')}<div></div>${inp('zPxQs', 'بداية ساعات الهدوء (0–23)', 'type="number" min="0" max="23"')}${inp('zPxQe', 'نهاية ساعات الهدوء (0–23)', 'type="number" min="0" max="23"')}</div>
+        <label style="font-size:11px;font-weight:700">عنوان التنبيه<input class="ios-input-field" id="zPxTitle" maxlength="60"></label><div style="font-size:10.5px;color:var(--text-secondary)">يمكنك استخدام {branch} لاسم الفرع و{dist} للمسافة داخل العنوان والرسائل.</div>
+        <div id="zPxMsgs"></div><button class="btn-brand-outline" onclick="zPxAdd()">+ رسالة جديدة</button><div id="zPxTests" style="display:flex;gap:6px;flex-wrap:wrap"></div><button class="btn-brand-solid" onclick="zPxSave()">حفظ ونشر</button>
+        <div style="font-size:10.5px;color:var(--text-secondary);line-height:1.8">يحسب جهاز العميل المسافة بنفسه ولا يُرسل موقعه إلى أي خادم. يعمل أثناء فتح الموقع أو التطبيق المثبّت فقط (المتصفحات لا تسمح بتتبع الموقع بعد الإغلاق). لا يُرسَل التنبيه أثناء وجود طلب نشط للعميل.</div></div></div>
+        <div class="clean-card"><div class="clean-title">إرسال إشعار لجميع العملاء</div><div style="display:flex;flex-direction:column;gap:8px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><select class="ios-input-field" id="zBcKind">${Object.keys(KINDS).map(k => `<option value="${k}" ${k === 'offer' ? 'selected' : ''}>${KINDS[k][0]}</option>`).join('')}</select><select class="ios-input-field" id="zBcGo"><option value="">بدون فتح شاشة</option>${GO.map(g => `<option value="${g}">${GO_LABEL[g]}</option>`).join('')}</select></div>
+        <input class="ios-input-field" id="zBcTitle" placeholder="عنوان الإشعار" maxlength="70" oninput="zBcPrevUp()"><textarea class="ios-textarea-field" id="zBcBody" placeholder="نص الإشعار" maxlength="240" oninput="zBcPrevUp()"></textarea><div class="zn-prev" id="zBcPrev"></div><button class="btn-brand-solid" onclick="zBcSend()">إرسال للجميع</button></div></div></div>
+        <div id="adminPanel-siteLinks" class="admin-sub-panel"><div class="admin-panel-topbar"><button class="btn-brand-outline" style="padding:5px 10px;font-size:11px;" onclick="backToAdminHub()">→ الرئيسية</button><strong style="font-size:13.5px;color:var(--brand-primary);">روابط الموقع</strong><div style="width:45px;"></div></div>
+        <div class="clean-card"><div class="clean-title">رابط الموقع الرئيسي</div><div style="display:flex;gap:6px"><input class="ios-input-field num-font" id="zSlSite" dir="ltr" placeholder="https://yourdomain.com/"><button class="btn-brand-outline" style="white-space:nowrap" onclick="zSlUseCurrent()">الرابط الحالي</button></div><div class="zn-box" id="zSlHint" style="margin-top:8px"></div>
+        <div style="font-size:10.5px;color:var(--text-secondary);line-height:1.8;margin-top:6px">يُستخدم في روابط بوابات الإدارة والفروع، ومشاركة رمز الدعوة، وفتح الإشعارات. عند تغيير الدومين أضفه أيضاً إلى Authorized domains في Firebase، وسيحتاج العملاء إلى السماح بالإشعارات من جديد على الدومين الجديد.</div></div>
+        <div class="clean-card"><div class="clean-title">الروابط التي تظهر للعملاء (القائمة الجانبية)</div><div id="zSlRows"></div><div style="display:flex;gap:6px"><button class="btn-brand-outline" onclick="zSlAdd()">+ رابط جديد</button><button class="btn-brand-solid" onclick="zSlSave()">حفظ ونشر</button></div></div></div>`);
+        window.zBcPrevUp = bcPrev;
+        const g = document.querySelector('[onclick="openAdminSubPanel(\'appSettings\')"]');
+        if (g) g.parentNode.insertAdjacentHTML('beforeend', `<div class="admin-module-card" onclick="openAdminSubPanel('notifyHub')"><div class="admin-module-icon">${ico(I_BELL, 20)}</div><div><div style="font-size:13px;font-weight:800;color:var(--text-primary);">الإشعارات والموقع</div><div style="font-size:10px;color:var(--text-secondary);margin-top:2px;">إشعارات خلفية، مواقع الفروع، تنبيهات قريبة</div></div></div><div class="admin-module-card" onclick="openAdminSubPanel('siteLinks')"><div class="admin-module-icon">${ico(I_LINK, 20)}</div><div><div style="font-size:13px;font-weight:800;color:var(--text-primary);">روابط الموقع</div><div style="font-size:10px;color:var(--text-secondary);margin-top:2px;">رابط الموقع وحسابات التواصل</div></div></div>`);
+        const _o = window.openAdminSubPanel;
+        window.openAdminSubPanel = function (k) {
+            _o(k);
+            if (k === 'notifyHub' && $('adminPanel-notifyHub').classList.contains('active')) {
+                $('zBrBox').innerHTML = branchesContacts.map((b, i) => `<div style="background:var(--bg-elevated);border-radius:12px;padding:10px;margin-bottom:8px"><div style="font-size:12.5px;font-weight:800;margin-bottom:6px">${e(b.name)}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><input class="ios-input-field num-font" id="zBl_${i}" dir="ltr" placeholder="خط العرض lat"><input class="ios-input-field num-font" id="zBg_${i}" dir="ltr" placeholder="خط الطول lng"></div><input class="ios-input-field num-font" id="zBu_${i}" dir="ltr" placeholder="رابط خرائط جوجل الكامل" style="margin-top:6px"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn-brand-outline" style="padding:5px 10px;font-size:11px" onclick="zBrParse(${i})">استخراج الإحداثيات</button><button class="btn-brand-outline" style="padding:5px 10px;font-size:11px" onclick="zBrHere(${i})">موقعي الحالي</button><button class="btn-brand-outline" style="padding:5px 10px;font-size:11px" onclick="zBrOpen(${i})">فتح في الخرائط</button></div></div>`).join('');
+                $('zPxTests').innerHTML = branchesContacts.map((b, i) => `<button class="btn-brand-outline" style="padding:5px 10px;font-size:11px" onclick="zPxTest(${i})">تجربة تنبيه: ${e(b.name)}</button>`).join('');
+                drawNH();
+            }
+            if (k === 'siteLinks') drawSL();
+        };
+    }
+    /* القائمة الجانبية */
+    const out = document.querySelector('#sidebarDrawer [onclick*="triggerAccountSignOut"]'), wrap = out && out.parentElement;
+    if (wrap && !PR) wrap.insertAdjacentHTML('beforebegin', `<div class="zs-sec">الإشعارات والموقع</div>
+        <div class="drawer-item-row" id="zDevRow"><div class="drawer-item-left">${ico(I_BELL, 18)}<div><div>إشعارات الجهاز</div><div style="font-size:10px;color:var(--text-muted)" id="zDevSub"></div></div></div><button class="btn-brand-outline" style="padding:4px 12px;font-size:11px" onclick="omarEnableNotifications(); closeSidebarDrawer();">تفعيل</button></div>
+        <div class="drawer-item-row" id="zProxRow" style="display:none"><div class="drawer-item-left">${ico(I_PIN, 18)}<div><div>تنبيهات الفروع القريبة</div><div style="font-size:10px;color:var(--text-muted)" id="zProxSub"></div></div></div><label class="ios-switch"><input type="checkbox" id="zProxToggle" onchange="zProxToggle(this.checked)"><span class="ios-switch-slider"></span></label></div><div id="zSocial"></div>`);
+    /* خرائط جوجل داخل نافذة اختيار الفرع */
+    const _pick = window.openBranchPickerModal;
+    window.openBranchPickerModal = function () {
+        _pick.apply(this, arguments);
+        try {
+            const cards = document.querySelectorAll('#modalChooseBranch .zb-card'), p = window.__ccPos;
+            cards.forEach((card, i) => {
+                const b = branchesContacts[i], act = card.querySelector('.zb-act'); if (!b || !act || act.querySelector('.zmap')) return;
+                const u = dirUrl(b); if (u) act.insertAdjacentHTML('beforeend', `<a class="zmap" href="${e(u)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">${ico(I_PIN, 13)} الخرائط</a>`);
+                if (p && hasC(b)) { const chips = card.querySelector('div[style*="flex-wrap"]'); if (chips) chips.insertAdjacentHTML('beforeend', `<span class="zb-chip">${ico(I_PIN, 13)}يبعد عنك <b class="num-font">${fd(hav(p.lat, p.lng, Number(b.lat), Number(b.lng)))}</b></span>`); }
+            });
+        } catch (x) { console.warn('picker maps', x); }
+    };
+    drawSocial(); syncRows(); startProx(); tickPush();
+    const t = setInterval(() => {
+        if (!cloudDb) return; clearInterval(t);
+        const L = (doc, key, fn) => cloudDb.collection('settings').doc(doc).onSnapshot(s => { if (!s.exists) return; const d = s.data(); if ((d.updatedAt || 0) < getLocalModificationStamp(key)) return; fn(d); }, () => {});
+        L('push_config', 'push_cfg', d => { PUSH = Object.assign({ vapidKey: '', serverReady: false }, d); safeSet('cc_push_cfg', PUSH); lastSig = ''; retryAt = 0; });
+        L('proximity_config', 'prox_cfg', d => { PC = Object.assign({}, PCD, d); if (!Array.isArray(PC.msgs) || !PC.msgs.length) PC.msgs = PCD.msgs; safeSet('cc_prox_cfg', PC); if (PC.enabled) startProx(); else stopProx(); syncRows(); drawBar(); });
+        L('site_links', 'site_links', d => { SL = Object.assign({ siteUrl: '', links: [] }, d); if (!Array.isArray(SL.links)) SL.links = []; safeSet('cc_site_links', SL); drawSocial(); });
+    }, 600);
+});
+})();
+</script>
+<script>
+/* =========================================================
+   Q) نظام الصالة: اطلب من طاولتك + حجز الطاولات (فرع سما الروسان) + ضريبة الصالة
+   ========================================================= */
+(function () {
+const $ = id => document.getElementById(id);
+const e = s => sanitizeText(String(s == null ? '' : s));
+const slug = s => String(s).replace(/[^\w-]/g, '');
+const PR = document.documentElement.getAttribute('data-portal');
+const toast = (m, t) => showModernToast(m, t || 'info');
+const ico = (d, s) => `<svg width="${s || 16}" height="${s || 16}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I_TABLE = '<path d="M4 9h16"/><path d="M6 9v10"/><path d="M18 9v10"/><path d="M8 9V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v3"/>';
+const I_X = '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>';
+const I_BELL = '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>';
+
+/* ---------- الإعدادات والحالة ---------- */
+const DD = { enabled: true, branchId: 1, tables: 7, tax: 0.5, capacity: 4, openFrom: '10:00', openTo: '23:00', slot: 30, duration: 90, maxDays: 14, minNotice: 30, grace: 15, autoConfirm: false, orderEnabled: true, reserveEnabled: true };
+let DC = Object.assign({}, DD, safeGet('cc_dine_cfg', {}));
+let DINE = { on: false, table: 0 };
+try { DINE = JSON.parse(sessionStorage.getItem('cc_dine') || 'null') || DINE; } catch (x) {}
+const saveDine = () => { try { sessionStorage.setItem('cc_dine', JSON.stringify(DINE)); } catch (x) {} };
+let BUSY = {}, RES = {}, busyLoaded = false, TAB = 'order', SEL = 0, RF = { date: '', time: null, party: 2, table: 0, note: '' }, MYR = safeGet('cc_my_res', []), resBusy = false, resStarted = false;
+const NT = () => Math.max(1, Math.min(20, parseInt(DC.tables, 10) || 7));
+const cap = () => Math.max(1, parseInt(DC.capacity, 10) || 4);
+const tax = () => Math.max(0, Number(DC.tax) || 0);
+const br = () => branchesContacts[DC.branchId] || null;
+const dineAvail = () => !PR && DC.enabled && DC.orderEnabled && !!br();
+const resAvail = () => !PR && DC.enabled && DC.reserveEnabled && !!br();
+const toMin = s => { const m = String(s || '').match(/^(\d{1,2}):(\d{2})$/); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : 0; };
+const fm = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const canStaff = () => { try { return isMasterAdminAuthorized() || isBranchAdminAuthorized(DC.branchId); } catch (x) { return false; } };
+const allOrders = () => { const m = {}; salesLedgerList.forEach(o => { if (o && o.orderId) m[o.orderId] = o; }); activeOrdersList.forEach(o => { if (o && o.orderId) m[o.orderId] = o; }); return Object.values(m); };
+const dineOrders = n => activeOrdersList.filter(o => o.mode === 'dinein' && Number(o.branchId) === Number(DC.branchId) && (n === undefined || Number(o.table) === n) && o.status !== 'completed' && o.status !== 'cancelled' && Date.now() - (o.createdAt || 0) < 8 * 3600000);
+const dayLbl = d => { const i = Math.round((new Date(d + 'T12:00:00') - new Date(getTodayIsoDate() + 'T12:00:00')) / 86400000); return i === 0 ? 'اليوم' : i === 1 ? 'غداً' : new Date(d + 'T12:00:00').toLocaleDateString('ar-JO', { weekday: 'short', day: 'numeric', month: 'numeric' }); };
+const waNum = p => { p = String(p || '').replace(/\D/g, ''); return p.startsWith('0') ? '962' + p.slice(1) : p; };
+const STL = { pending: 'جديد', preparing: 'قيد التجهيز', ready: 'جاهز' };
+const RST = { pending: 'بانتظار التأكيد', confirmed: 'مؤكد', seated: 'جالس', done: 'منتهي', cancelled: 'ملغي', noshow: 'لم يحضر' };
+
+function tableState(n) {
+    if (dineOrders(n).length) return { s: 'busy' };
+    const nm = nowMin(), sl = (BUSY[getTodayIsoDate()] || []).find(x => x.table === n && (x.st === 'pending' || x.st === 'confirmed') && x.start - nm <= 60 && x.end > nm);
+    return sl ? { s: 'reserved', slot: sl } : { s: 'free' };
+}
+function freeTables(date, start, end) {
+    const taken = BUSY[date] || [], out = [], today = date === getTodayIsoDate();
+    for (let n = 1; n <= NT(); n++) {
+        if (taken.some(s => s.table === n && s.start < end && start < s.end)) continue;
+        if (today && start < nowMin() + 45 && dineOrders(n).length) continue;
+        out.push(n);
+    }
+    return out;
+}
+function slotList(date) {
+    const a = toMin(DC.openFrom), b = toMin(DC.openTo), step = Math.max(15, parseInt(DC.slot, 10) || 30), dur = Math.max(30, parseInt(DC.duration, 10) || 90), out = [];
+    for (let t = a; t + step <= b; t += step) { if (date === getTodayIsoDate() && t < nowMin() + (parseInt(DC.minNotice, 10) || 0)) continue; out.push({ t, free: freeTables(date, t, t + dur) }); }
+    return out;
+}
+
+/* ---------- حجز بمعاملة (يمنع الحجز المزدوج) ---------- */
+const dayId = d => 's' + DC.branchId + '_' + d;
+async function reserveTx(bk) {
+    const id = dayId(bk.date), rRef = cloudDb.collection('table_res').doc(id), bRef = cloudDb.collection('table_busy').doc(id);
+    return cloudDb.runTransaction(async tx => {
+        const r = await tx.get(rRef), b = await tx.get(bRef);
+        const books = (r.exists && r.data().bookings) || [], slots = (b.exists && b.data().slots) || [];
+        if (slots.some(s => s.table === bk.table && s.start < bk.end && bk.start < s.end)) throw new Error('CONFLICT');
+        if (books.filter(x => x.phone === bk.phone && ['pending', 'confirmed', 'seated'].indexOf(x.status) >= 0).length >= 2) throw new Error('LIMIT');
+        tx.set(rRef, { branchId: DC.branchId, date: bk.date, bookings: books.concat([bk]) });
+        tx.set(bRef, { branchId: DC.branchId, date: bk.date, slots: slots.concat([{ id: bk.id, table: bk.table, start: bk.start, end: bk.end, st: bk.status }]) });
+    });
+}
+async function statusTx(date, resId, status) {
+    const id = dayId(date), rRef = cloudDb.collection('table_res').doc(id), bRef = cloudDb.collection('table_busy').doc(id);
+    return cloudDb.runTransaction(async tx => {
+        const r = await tx.get(rRef), b = await tx.get(bRef); if (!r.exists) throw new Error('NF');
+        const books = (r.data().bookings || []).map(x => x.id === resId ? Object.assign({}, x, { status }) : x);
+        let slots = (b.exists && b.data().slots) || [];
+        slots = ['cancelled', 'noshow', 'done'].indexOf(status) >= 0 ? slots.filter(s => s.id !== resId) : slots.map(s => s.id === resId ? Object.assign({}, s, { st: status }) : s);
+        tx.set(rRef, { branchId: DC.branchId, date, bookings: books }); tx.set(bRef, { branchId: DC.branchId, date, slots });
+    });
+}
+function notifyPhone(phone, title, body) {
+    const n = { id: 'nt_' + Date.now() + Math.floor(Math.random() * 99), targetPhone: phone, title: sanitizeText(title), body: sanitizeText(body), kind: 'order', go: 'screen-dinein', dateStr: new Date().toLocaleDateString('ar-JO'), createdAt: Date.now() };
+    systemNotifications.unshift(n); safeSet('cc_notifications', systemNotifications); if (cloudDb) cloudDb.collection('notifications').doc(n.id).set(n).catch(() => {});
+}
+const errMsg = x => { const m = String((x && x.message) || ''); return /CONFLICT/.test(m) ? 'سبقك أحد بحجز هذه الطاولة في هذا الوقت، اختر وقتاً آخر' : /LIMIT/.test(m) ? 'وصلت للحد الأقصى: حجزان فعّالان للرقم نفسه' : /NF/.test(m) ? 'الحجز غير موجود' : 'تعذر التنفيذ: ' + ((x && (x.code || x.message)) || '').toString().slice(0, 80); };
+
+/* ---------- الطلب من الطاولة ---------- */
+const _sf = window.setServiceFulfillment;
+function markTabs() {
+    const d = $('btnServiceDine'), a = $('btnServiceDelivery'), p = $('btnServicePickup'); if (!d) return;
+    const show = dineAvail() && currentBranchIndex === DC.branchId; d.style.display = show ? '' : 'none';
+    if (DINE.on && show) { a.classList.remove('active'); p.classList.remove('active'); d.classList.add('active'); } else d.classList.remove('active');
+}
+window.setServiceFulfillment = function (mode) {
+    if (mode === 'dinein') {
+        if (!dineAvail()) return toast('الجلوس في الصالة غير متاح حالياً', 'danger');
+        if (currentBranchIndex !== DC.branchId) chooseAppBranch(DC.branchId);
+        DINE.on = true; saveDine(); _sf('pickup'); markTabs(); strip(true);
+        if (!DINE.table) openDine('order');
+        return;
+    }
+    DINE.on = false; saveDine(); _sf(mode); markTabs(); strip(true);
+};
+const _cb = window.chooseAppBranch;
+window.chooseAppBranch = function (i) { _cb.apply(this, arguments); if (DINE.on && Number(i) !== Number(DC.branchId)) window.setServiceFulfillment('pickup'); markTabs(); strip(true); };
+const _ub = window.updateFulfillmentBannerText;
+window.updateFulfillmentBannerText = function () { _ub.apply(this, arguments); const el = $('activeFulfillmentStatusText'); if (el && DINE.on && DINE.table && br()) el.innerText = 'داخل الصالة — طاولة ' + DINE.table + ' (' + br().name + ')'; };
+function startAtTable(n) {
+    DINE.table = n; DINE.on = true; saveDine(); window.setServiceFulfillment('dinein'); navigateRouter('screen-home');
+    toast('أنت على الطاولة ' + n + '. اختر طلبك وسيصلك إلى طاولتك', 'success');
+}
+window.zdChange = function () { openDine('order'); };
+
+/* إنشاء الطلب: يُعدَّل كائن الطلب قبل حفظه محلياً وسحابياً، فيصل الفرع صحيحاً من اللحظة الأولى */
+const _cf = window.confirmOrderAndForwardWhatsApp;
+window.confirmOrderAndForwardWhatsApp = function () {
+    if (!DINE.on) return _cf.apply(this, arguments);
+    if (!dineAvail() || currentBranchIndex !== DC.branchId) { window.setServiceFulfillment('pickup'); return toast('الجلوس في الصالة غير متاح حالياً', 'danger'); }
+    if (!DINE.table || DINE.table > NT()) { toast('اختر رقم طاولتك أولاً', 'danger'); return openDine('order'); }
+    const t = tax(), tn = DINE.table, arr = activeOrdersList, origUnshift = arr.unshift, origOpen = window.open; let patched = false;
+    arr.unshift = function (o) {
+        if (o && !patched && o.orderId) { patched = true; o.mode = 'dinein'; o.table = tn; o.town = 'طاولة ' + tn; o.addressNotes = ''; o.deliveryFee = '0.00'; o.dineTax = t.toFixed(2); o.total = (parseFloat(o.total) + t).toFixed(2); }
+        return origUnshift.apply(this, arguments);
+    };
+    window.open = function (u) { if (/wa\.me/.test(String(u))) return { closed: false }; return origOpen.apply(window, arguments); };
+    try { return _cf.apply(this, arguments); } finally { delete arr.unshift; window.open = origOpen; }
+};
+
+/* السلة: بطاقة الطاولة وسطر الضريبة */
+const _rc = window.renderCartScreen;
+window.renderCartScreen = function () {
+    _rc.apply(this, arguments);
+    try {
+        const feeEl = $('cartDeliveryFeeText'), lab = feeEl && feeEl.parentElement && feeEl.parentElement.firstElementChild, card = $('zDineCard'), gEl = $('cartGrandTotalText');
+        if (!lab || !card) return;
+        const on = DINE.on && cartList.length > 0;
+        if (DINE.on) {
+            card.style.display = 'block';
+            card.innerHTML = DINE.table ? `<div class="clean-title"><span>الجلوس في الصالة</span><span style="font-size:10.5px;color:var(--text-secondary)">${e(br() ? br().name : '')}</span></div><div style="display:flex;align-items:center;gap:12px"><div class="zd-badge num-font">${DINE.table}</div><div style="flex:1"><div style="font-size:13px;font-weight:800">طاولة رقم ${DINE.table}</div><div style="font-size:10.5px;color:var(--text-secondary);line-height:1.7">ضريبة الصالة ${tax().toFixed(2)} د.أ تُضاف مرة واحدة على الطلب</div></div><button class="btn-brand-outline" style="padding:5px 12px;font-size:11px" onclick="zdChange()">تغيير</button></div>`
+                : '<div class="clean-title">الجلوس في الصالة</div><div style="font-size:12px;margin-bottom:8px">لم تختر رقم طاولتك بعد.</div><button class="btn-brand-solid" onclick="zdChange()">اختيار الطاولة</button>';
+        } else card.style.display = 'none';
+        if (on) {
+            if (lab.dataset.zd !== '1') { lab.dataset.orig = lab.textContent; lab.dataset.zd = '1'; }
+            lab.textContent = 'ضريبة الصالة (للطلب):'; feeEl.textContent = 'JOD ' + tax().toFixed(2);
+            const g = parseFloat((gEl.textContent || '').replace(/[^\d.]/g, '')) || 0; gEl.textContent = 'JOD ' + (g + tax()).toFixed(2);
+        } else if (lab.dataset.zd === '1') { lab.textContent = lab.dataset.orig; lab.dataset.zd = '0'; }
+    } catch (x) { console.warn('dine cart', x); }
+};
+
+/* نداء النادل / طلب الحساب (يصل الموظفين كتذكرة عاجلة) */
+window.zdCall = function (kind) {
+    if (!activeCustomer) { guestBrowsingActive = false; enforceAuthGatekeeper(true); return toast('سجّل دخولك أولاً', 'info'); }
+    if (!DINE.on || !DINE.table) return toast('اختر طاولتك أولاً', 'danger');
+    const last = safeGet('cc_dine_call', 0); if (Date.now() - last < 120000) return toast('تم إرسال نداء قبل قليل، انتظر دقيقتين', 'info');
+    const b = br(), ts = Date.now(), what = kind === 'bill' ? 'يطلب الحساب' : 'يطلب النادل';
+    const fb = { id: 'fb_' + ts, ticketNo: 'T-' + String(ts).slice(-5), branchId: DC.branchId, branchName: b.name, name: activeCustomer.name, phone: activeCustomer.phone, category: 'نداء من الطاولة ' + DINE.table, priority: 'urgent', status: 'new', source: 'TABLE', text: 'العميل على الطاولة ' + DINE.table + ' ' + what + '.', reply: '', createdAt: ts, date: new Date().toLocaleDateString('ar-JO') };
+    systemFeedbacks.unshift(fb); safeSet('cc_feedbacks', systemFeedbacks); if (cloudDb) cloudDb.collection('feedbacks').doc(fb.id).set(fb).catch(() => {});
+    safeSet('cc_dine_call', ts); toast(kind === 'bill' ? 'تم إبلاغ الموظف: الحساب قادم إلى طاولتك' : 'تم استدعاء النادل إلى طاولتك', 'success');
+};
+
+/* ---------- شاشة الصالة ---------- */
+const css = document.createElement('style');
+css.textContent = `.zd-hero{display:flex;justify-content:space-between;align-items:center;gap:10px;background:linear-gradient(135deg,var(--brand-primary),var(--brand-primary-dark));color:#fff;border-radius:20px;padding:16px;margin-bottom:12px}
+.zd-tax{text-align:center;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:8px 12px;font-size:10.5px;line-height:1.5}.zd-tax b{display:block;font-size:16px}
+.zd-seg{display:flex;gap:4px;background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:99px;padding:4px;margin-bottom:12px}
+.zd-seg button{flex:1;border:none;background:transparent;font-family:inherit;font-size:12px;font-weight:700;color:var(--text-secondary);padding:9px 4px;border-radius:99px;cursor:pointer}.zd-seg button.on{background:var(--brand-primary);color:#fff}
+.zd-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.zd-t{border:2px solid var(--border-subtle);border-radius:18px;padding:12px 4px;text-align:center;cursor:pointer;background:var(--bg-surface);transition:.15s}.zd-t:active{transform:scale(.96)}
+.zd-t .n{font:900 26px var(--font-num);color:var(--text-primary)}.zd-t.sel{border-color:var(--brand-primary);box-shadow:0 8px 20px rgba(0,0,0,.12);background:var(--brand-primary-light)}
+.zd-chip{display:inline-block;font-size:9.5px;font-weight:800;padding:2px 8px;border-radius:99px;margin-top:4px}
+.zd-chip.free{background:rgba(16,185,129,.14);color:var(--status-success)}.zd-chip.busy{background:rgba(239,68,68,.14);color:var(--status-danger)}.zd-chip.reserved{background:rgba(245,158,11,.16);color:var(--status-warning)}
+.zd-badge{width:48px;height:48px;border-radius:14px;background:var(--brand-primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;flex-shrink:0}
+.zd-st{border:1.5px solid var(--border-subtle);border-radius:16px;padding:10px;background:var(--bg-surface)}.zd-st.busy{border-color:var(--status-danger)}.zd-st.reserved{border-color:var(--status-warning)}
+.zd-st .n{font-size:22px;font-weight:900}.zd-sub{font-size:10.5px;color:var(--text-secondary);margin-top:5px;line-height:1.6}
+.zd-day{font-size:12px;font-weight:800;margin:12px 0 6px;color:var(--brand-primary)}
+.zd-rv{border:1px solid var(--border-subtle);border-radius:14px;padding:10px;margin-bottom:8px;background:var(--bg-surface)}
+.btn-brand-solid:disabled{opacity:.5;pointer-events:none}.cat-chip:disabled{cursor:not-allowed}
+.fulfillment-bar .fulfillment-tab-btn{font-size:11.5px;padding:9px 4px}
+#zDineStrip{margin:0 14px 10px}.zd-strip{display:flex;align-items:center;gap:10px;background:var(--bg-surface);border:1.5px solid var(--brand-primary);border-radius:16px;padding:10px 12px}`;
+document.head.appendChild(css);
+const notice = t => `<div class="clean-card" style="text-align:center;font-size:12px;color:var(--text-secondary)">${t}</div>`;
+function callCard() { return `<div class="clean-card"><div class="clean-title">خدمة الطاولة ${DINE.table}</div><div style="display:flex;gap:8px"><button class="btn-brand-outline" style="flex:1;padding:10px" onclick="zdCall('waiter')">${ico(I_BELL, 15)} نادِ النادل</button><button class="btn-brand-outline" style="flex:1;padding:10px" onclick="zdCall('bill')">اطلب الحساب</button></div></div>`; }
+function drawOrderTab() {
+    if (!dineAvail()) return notice('الطلب من الطاولة غير متاح حالياً.');
+    const sel = SEL || DINE.table || 0;
+    const grid = Array.from({ length: NT() }, (_, i) => { const n = i + 1, s = tableState(n), lab = { free: 'متاحة', busy: 'عليها طلب', reserved: 'محجوزة قريباً' }[s.s]; return `<div class="zd-t ${sel === n ? 'sel' : ''}" onclick="zdPick(${n})"><div class="n">${n}</div><span class="zd-chip ${s.s}">${lab}</span></div>`; }).join('');
+    return `<div class="clean-card"><div class="clean-title">اختر رقم طاولتك</div><div class="zd-grid">${grid}</div><button class="btn-brand-solid" style="margin-top:12px" ${sel ? '' : 'disabled'} onclick="zdStart()">${sel ? 'ابدأ الطلب من الطاولة ' + sel : 'اختر طاولة للمتابعة'}</button><div style="font-size:10.5px;color:var(--text-secondary);margin-top:8px;line-height:1.8">تُضاف ضريبة صالة ثابتة ${tax().toFixed(2)} د.أ على كل طلب. يصلك الطلب إلى طاولتك، ويمكنك استدعاء النادل أو طلب الحساب من هنا.</div></div>` + (DINE.on && DINE.table ? callCard() : '');
+}
+function drawReserve() {
+    if (!resAvail()) return notice('حجز الطاولات غير متاح حالياً.');
+    const today = getTodayIsoDate(), md = Math.max(1, Math.min(30, parseInt(DC.maxDays, 10) || 14));
+    if (!RF.date || RF.date < today) RF.date = today; RF.party = Math.max(1, Math.min(RF.party || 2, cap()));
+    const days = []; for (let i = 0; i <= md; i++) days.push(getRelativeIsoDate(i));
+    const sl = slotList(RF.date), cur = RF.time != null ? sl.find(s => s.t === RF.time) : null;
+    if (RF.time != null && (!cur || !cur.free.length)) { RF.time = null; RF.table = 0; }
+    const free = cur ? cur.free : []; if (cur && free.indexOf(RF.table) < 0) RF.table = free[0] || 0;
+    const dur = parseInt(DC.duration, 10) || 90, b = br();
+    return `<div class="clean-card"><div class="clean-title">1. اليوم</div><div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px">${days.map(d => `<button class="cat-chip ${RF.date === d ? 'active' : ''}" onclick="zdDate('${d}')">${e(dayLbl(d))}</button>`).join('')}</div></div>
+    <div class="clean-card"><div class="clean-title">2. عدد الأشخاص</div><div style="display:flex;align-items:center;gap:14px;justify-content:center"><button class="header-btn" onclick="zdParty(-1)">−</button><b class="num-font" style="font-size:22px;min-width:30px;text-align:center">${RF.party}</b><button class="header-btn" onclick="zdParty(1)">+</button></div><div style="font-size:10.5px;color:var(--text-secondary);text-align:center;margin-top:6px">حتى ${cap()} أشخاص للطاولة. للمجموعات الأكبر <a style="color:var(--brand-primary);font-weight:800" target="_blank" rel="noopener" href="https://wa.me/${waNum(b.whatsapp)}">تواصل مع الفرع</a></div></div>
+    <div class="clean-card"><div class="clean-title">3. الوقت</div>${sl.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px">${sl.map(s => `<button class="cat-chip ${RF.time === s.t ? 'active' : ''}" ${s.free.length ? '' : 'disabled style="opacity:.35;text-decoration:line-through"'} onclick="zdSlot(${s.t})"><span class="num-font">${fm(s.t)}</span></button>`).join('')}</div>${sl.some(s => s.free.length) ? '' : '<div style="font-size:11.5px;color:var(--status-danger);margin-top:8px">لا توجد طاولات متاحة في هذا اليوم، جرّب يوماً آخر.</div>'}` : '<div style="font-size:12px;color:var(--text-secondary)">لا توجد مواعيد متبقية لهذا اليوم.</div>'}</div>
+    ${cur && free.length ? `<div class="clean-card"><div class="clean-title">4. الطاولة والتفاصيل</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${free.map(n => `<button class="cat-chip ${RF.table === n ? 'active' : ''}" onclick="zdTable(${n})">طاولة <span class="num-font">${n}</span></button>`).join('')}</div>
+    <textarea class="ios-textarea-field" style="height:56px" maxlength="120" placeholder="ملاحظات (مناسبة، كرسي أطفال...)" oninput="zdNote(this.value)">${e(RF.note)}</textarea>
+    <div class="zd-sub" style="margin:10px 0;line-height:1.8">حجزك: طاولة <b class="num-font">${RF.table}</b> • ${e(dayLbl(RF.date))} <b class="num-font">${fm(RF.time)}</b> إلى <b class="num-font">${fm(RF.time + dur)}</b> • <b class="num-font">${RF.party}</b> أشخاص.<br>تُحفظ الطاولة <span class="num-font">${parseInt(DC.grace, 10) || 15}</span> دقيقة بعد موعدك. ${DC.autoConfirm ? 'يتأكد الحجز فوراً.' : 'يتأكد الحجز بعد موافقة الفرع وسيصلك إشعار.'}</div>
+    <button class="btn-brand-solid" onclick="zdReserve()">${activeCustomer ? 'تأكيد الحجز' : 'سجّل دخولك للحجز'}</button></div>` : ''}`;
+}
+function drawMine() {
+    const today = getTodayIsoDate(), list = MYR.slice().sort((a, b) => (b.date + fm(b.start)).localeCompare(a.date + fm(a.start)));
+    if (!list.length) return notice('لا توجد حجوزات على هذا الجهاز بعد.');
+    return list.map(r => {
+        const slot = (BUSY[r.date] || []).find(s => s.id === r.id), past = r.date < today || (r.date === today && r.end < nowMin());
+        const st = !busyLoaded && !slot ? 'wait' : slot ? slot.st : (past ? 'done' : 'cancelled');
+        const canCancel = slot && (st === 'pending' || st === 'confirmed') && (r.date > today || r.start - nowMin() >= 30);
+        return `<div class="zd-rv"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:13px">طاولة <span class="num-font">${r.table}</span> • ${e(dayLbl(r.date))} <span class="num-font">${fm(r.start)}</span></b><span class="zd-chip ${st === 'confirmed' || st === 'seated' ? 'free' : st === 'pending' || st === 'wait' ? 'reserved' : 'busy'}">${e(RST[st] || 'جارٍ التحقق')}</span></div><div class="zd-sub"><span class="num-font">${r.party}</span> أشخاص • حتى <span class="num-font">${fm(r.end)}</span></div>${canCancel ? `<button class="btn-brand-outline" style="margin-top:8px;padding:5px 12px;font-size:11px;color:var(--status-danger);border-color:var(--status-danger)" onclick="zdCancelMine('${slug(r.id)}')">إلغاء الحجز</button>` : ''}</div>`;
+    }).join('');
+}
+function renderDine() {
+    const el = $('zDineBody'); if (!el) return; const b = br();
+    el.innerHTML = `<div class="zd-hero"><div><div style="font-size:17px;font-weight:900">${e(b ? b.name : '')}</div><div style="font-size:11.5px;opacity:.9;margin-top:3px">ساعات الصالة <span class="num-font">${e(DC.openFrom)}–${e(DC.openTo)}</span></div></div><div class="zd-tax">ضريبة الصالة<b class="num-font">${tax().toFixed(2)} د.أ</b>لكل طلب</div></div>
+    <div class="zd-seg">${[['order', 'اطلب من طاولتك'], ['reserve', 'احجز طاولة'], ['mine', 'حجوزاتي']].map(([k, l]) => `<button class="${TAB === k ? 'on' : ''}" onclick="zdTab('${k}')">${l}</button>`).join('')}</div>` + (TAB === 'order' ? drawOrderTab() : TAB === 'reserve' ? drawReserve() : drawMine());
+}
+function openDine(tab) { if (tab) TAB = tab; navigateRouter('screen-dinein'); }
+window.zdTab = k => { TAB = k; renderDine(); };
+window.zdPick = n => { SEL = n; renderDine(); const s = tableState(n); if (s.s === 'reserved') toast('هذه الطاولة محجوزة قريباً. تأكد أنها لك', 'info'); };
+window.zdStart = () => { const n = SEL || DINE.table; if (n) startAtTable(n); };
+window.zdDate = d => { RF.date = d; RF.time = null; RF.table = 0; renderDine(); };
+window.zdParty = d => { RF.party = Math.max(1, Math.min(cap(), (RF.party || 2) + d)); renderDine(); };
+window.zdSlot = t => { RF.time = t; RF.table = 0; renderDine(); };
+window.zdTable = n => { RF.table = n; renderDine(); };
+window.zdNote = v => { RF.note = String(v).slice(0, 120); };
+window.zdReserve = async function () {
+    if (!activeCustomer) { guestBrowsingActive = false; enforceAuthGatekeeper(true); return toast('سجّل دخولك لإتمام الحجز', 'info'); }
+    if (!cloudDb) return toast('يلزم اتصال بالإنترنت للحجز', 'danger');
+    if (RF.time == null || !RF.table) return toast('اختر الوقت والطاولة', 'danger'); if (resBusy) return;
+    const dur = parseInt(DC.duration, 10) || 90, bk = { id: 'rv_' + Date.now() + Math.floor(Math.random() * 999), table: RF.table, date: RF.date, start: RF.time, end: RF.time + dur, name: sanitizeText(activeCustomer.name), phone: activeCustomer.phone, party: RF.party, note: sanitizeText(RF.note), status: DC.autoConfirm ? 'confirmed' : 'pending', createdAt: Date.now() };
+    resBusy = true;
+    try {
+        await reserveTx(bk);
+        MYR.unshift({ id: bk.id, date: bk.date, table: bk.table, start: bk.start, end: bk.end, party: bk.party }); MYR = MYR.slice(0, 30); safeSet('cc_my_res', MYR);
+        notifyPhone(bk.phone, bk.status === 'confirmed' ? 'تم تأكيد حجزك' : 'تم استلام طلب حجزك', 'طاولة ' + bk.table + ' • ' + dayLbl(bk.date) + ' ' + fm(bk.start) + '\n' + (br() ? br().name : '') + (bk.status === 'confirmed' ? '' : '\nسيصلك إشعار عند تأكيد الفرع.'));
+        RF = { date: RF.date, time: null, party: RF.party, table: 0, note: '' }; TAB = 'mine'; renderDine(); toast(bk.status === 'confirmed' ? 'تم تأكيد حجزك' : 'تم إرسال طلب الحجز للفرع', 'success');
+    } catch (x) { toast(errMsg(x), 'danger'); } finally { resBusy = false; }
+};
+window.zdCancelMine = async function (id) {
+    const r = MYR.find(x => slug(x.id) === id); if (!r || !cloudDb) return;
+    try { await statusTx(r.date, r.id, 'cancelled'); toast('تم إلغاء الحجز', 'success'); } catch (x) { toast(errMsg(x), 'danger'); }
+};
+
+/* شريط الصالة في الصفحة الرئيسية */
+let stripSig = '';
+function strip(force) {
+    const el = $('zDineStrip'); if (!el) return;
+    const show = !PR && DC.enabled && br() && currentBranchIndex === DC.branchId && (dineAvail() || resAvail());
+    const sig = [show, DINE.on, DINE.table, DC.tax, dineAvail(), resAvail()].join('|'); if (sig === stripSig && !force) return; stripSig = sig;
+    if (!show) { el.innerHTML = ''; return; }
+    if (DINE.on && DINE.table) el.innerHTML = `<div class="zd-strip"><div class="zd-badge num-font">${DINE.table}</div><div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:800">أنت على الطاولة ${DINE.table}</div><div style="font-size:10.5px;color:var(--text-secondary)">ضريبة الصالة ${tax().toFixed(2)} د.أ لكل طلب</div></div><div style="display:flex;flex-direction:column;gap:4px"><button class="btn-brand-outline" style="padding:4px 10px;font-size:10.5px" onclick="zdCall('waiter')">النادل</button><button class="btn-brand-outline" style="padding:4px 10px;font-size:10.5px" onclick="zdChange()">تغيير</button></div></div>`;
+    else el.innerHTML = `<div class="zd-strip" style="border-style:dashed"><div style="width:44px;height:44px;border-radius:14px;background:var(--brand-primary-light);color:var(--brand-primary);display:flex;align-items:center;justify-content:center;flex-shrink:0">${ico(I_TABLE, 22)}</div><div style="flex:1;min-width:0;font-size:12px;font-weight:800;line-height:1.6">جالس في الصالة؟<div style="font-size:10.5px;font-weight:600;color:var(--text-secondary)">اطلب من طاولتك أو احجز مسبقاً</div></div><div style="display:flex;flex-direction:column;gap:4px">${dineAvail() ? '<button class="btn-brand-solid" style="width:auto;padding:4px 10px;font-size:10.5px" onclick="zdTab(\'order\');setServiceFulfillment(\'dinein\')">اطلب الآن</button>' : ''}${resAvail() ? '<button class="btn-brand-outline" style="padding:4px 10px;font-size:10.5px" onclick="zdOpenReserve()">احجز</button>' : ''}</div></div>`;
+}
+window.zdOpenReserve = () => openDine('reserve');
+function syncDineUi() {
+    try {
+        if (DINE.on && !(dineAvail() && currentBranchIndex === DC.branchId)) window.setServiceFulfillment('pickup');
+        markTabs(); strip(false);
+        const row = $('zDineRow'); if (row) row.style.display = (!PR && DC.enabled && (dineAvail() || resAvail())) ? '' : 'none';
+        const bt = $('branchTabTablesBtn'); if (bt) bt.style.display = (activeBranchAdminSession && Number(activeBranchAdminSession.branchId) === Number(DC.branchId) && DC.enabled) ? '' : 'none';
+    } catch (x) {}
+}
+setInterval(syncDineUi, 2000);
+setInterval(() => { if ($('screen-dinein') && $('screen-dinein').classList.contains('active') && TAB === 'order') renderDine(); }, 6000);
+
+/* ---------- إصلاح النصوص في التتبع والإشعارات والفواتير والإقفال ---------- */
+function replaceText(root, pairs) {
+    if (!root) return; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), list = []; while (w.nextNode()) list.push(w.currentNode);
+    list.forEach(n => { let v = n.nodeValue; pairs.forEach(([a, b]) => { v = v.replace(a, b); }); if (v !== n.nodeValue) n.nodeValue = v; });
+}
+const myActive = () => activeCustomer ? activeOrdersList.filter(o => o.customerPhone === activeCustomer.phone && o.status !== 'completed')[0] : null;
+const _tr = window.renderLiveOrderTrackingScreen;
+window.renderLiveOrderTrackingScreen = function () {
+    _tr.apply(this, arguments);
+    try { const o = myActive(); if (o && o.mode === 'dinein') replaceText($('liveOrderTrackingMainContent'), [[/خرج للتوصيل وفي الطريق إليك/, 'جاهز ويصلك الآن إلى طاولتك'], [/كابتن التوصيل في طريقه إلى:.*/, 'يصلك الطلب إلى الطاولة ' + o.table], [/طلبك في الطريق إليك/, 'طلبك جاهز على طاولتك']]); } catch (x) {}
+};
+const _bn = window.updateHomeLiveTrackerBanner;
+window.updateHomeLiveTrackerBanner = function () {
+    _bn.apply(this, arguments);
+    try { const o = myActive(); if (o && o.mode === 'dinein') replaceText($('homeLiveTrackerBanner'), [[/طلبك خرج للتوصيل وهو في الطريق إليك/, 'طلبك جاهز وسيصلك إلى طاولتك'], [/\(/, '(']]); } catch (x) {}
+};
+function tagOrders(box) {
+    if (!box) return; const m = {}; activeOrdersList.forEach(o => { if (o.mode === 'dinein') m[o.orderId] = o; });
+    box.querySelectorAll('strong.num-font').forEach(s => { const o = m[s.textContent.trim()]; if (o && !s.dataset.zd) { s.dataset.zd = '1'; s.insertAdjacentHTML('afterend', `<span style="background:var(--brand-primary);color:#fff;font-size:10px;font-weight:800;padding:2px 9px;border-radius:99px;margin-inline-start:6px">طاولة ${Number(o.table)}</span>`); } });
+    replaceText(box, [[/توصيل: طاولة/g, 'داخل الصالة: طاولة']]);
+}
+const _rb = window.renderBranchAdminDashboard;
+window.renderBranchAdminDashboard = function () { _rb.apply(this, arguments); try { tagOrders($('branchPortalOrdersList')); const s = $('branchAdminTablesSection'); if (s && s.style.display === 'block') drawBranchTables(); } catch (x) {} };
+const _ra = window.renderAdminOrdersPanel;
+window.renderAdminOrdersPanel = function () { _ra.apply(this, arguments); try { tagOrders($('admLiveOrdersAuditList')); } catch (x) {} };
+const dineMsg = o => ['===============', ' *COFFEE CORNER | كافيه كورنر*', ' فاتورة داخل الصالة: *' + o.orderId + '*', '===============', ' ' + o.branchName + ' — طاولة ' + o.table, ' ' + o.customerName, '--------------',
+    (o.items || []).map(i => '- ' + i.qty + '× ' + i.name + ' — ' + (Number(i.price) * i.qty).toFixed(2) + ' د.أ').join('\n'), '--------------', 'المجموع الفرعي: ' + Number(o.subtotal || 0).toFixed(2) + ' د.أ',
+    Number(o.discountAmount) > 0 ? 'الخصم: -' + Number(o.discountAmount).toFixed(2) + ' د.أ' : '', 'ضريبة الصالة: ' + Number(o.dineTax || 0).toFixed(2) + ' د.أ', ' *الإجمالي: ' + Number(o.total).toFixed(2) + ' د.أ*'].filter(Boolean).join('\n');
+const _inv = window.openOfficialInvoiceModal;
+window.openOfficialInvoiceModal = function (id) {
+    _inv.apply(this, arguments);
+    try {
+        const o = allOrders().find(x => x.orderId === id), d = $('invDeliveryVal'), lab = d && d.parentElement.firstElementChild;
+        if (!lab) return;
+        if (o && o.mode === 'dinein') {
+            $('invFulfillmentLabel').innerText = 'داخل الصالة — طاولة ' + o.table; d.innerText = Number(o.dineTax || 0).toFixed(2) + ' د.أ'; lab.innerText = 'ضريبة الصالة:';
+            const wa = $('invWhatsAppShareBtn'), b = branchesContacts[o.branchId] || branchesContacts[0];
+            if (wa) wa.onclick = () => window.open('https://wa.me/' + waNum(o.branchWhatsapp || b.whatsapp) + '?text=' + encodeURIComponent(dineMsg(o)), '_blank');
+        } else lab.innerText = 'رسوم التوصيل:';
+    } catch (x) { console.warn('dine invoice', x); }
+};
+const _bs = window.buildDailySalesClosingSnapshot;
+window.buildDailySalesClosingSnapshot = function (branchId, iso) {
+    const s = _bs.apply(this, arguments);
+    try {
+        const date = iso || getTodayIsoDate(), one = branchId !== null && branchId !== undefined; let t = 0, c = 0;
+        allOrders().forEach(o => { if (o.mode !== 'dinein' || o.status === 'cancelled' || (o.isoDate || getTodayIsoDate()) !== date || (one && Number(o.branchId) !== Number(branchId))) return; t += parseFloat(o.dineTax) || 0; c++; });
+        s.dineTax = t.toFixed(2); s.dineCount = c;
+    } catch (x) {} return s;
+};
+const _rd = window.renderDailyClosingModalContent;
+window.renderDailyClosingModalContent = function (c) {
+    _rd.apply(this, arguments);
+    try { if (Number(c.dineTax) > 0) { const b = $('dCloseDetailsBody'); if (b && b.lastElementChild) b.lastElementChild.insertAdjacentHTML('beforebegin', `<div style="display:flex;justify-content:space-between"><span>منها ضريبة الصالة (${Number(c.dineCount) || 0} طلب):</span><strong class="num-font">${Number(c.dineTax).toFixed(2)} د.أ</strong></div>`); } } catch (x) {}
+};
+
+/* ---------- لوحة الموظفين ---------- */
+const armed = {};
+function rerenderStaff() { try { drawBranchTables(); drawAdminTables(); } catch (x) {} }
+function drawBoard(el) {
+    if (!el) return; const today = getTodayIsoDate();
+    el.innerHTML = '<div class="zd-grid" style="grid-template-columns:repeat(2,1fr)">' + Array.from({ length: NT() }, (_, i) => {
+        const n = i + 1, s = tableState(n), os = dineOrders(n), nx = (RES[today] || []).filter(r => r.table === n && (r.status === 'pending' || r.status === 'confirmed') && r.end > nowMin()).sort((a, b) => a.start - b.start)[0];
+        return `<div class="zd-st ${s.s}"><div style="display:flex;justify-content:space-between;align-items:center"><span class="n num-font">${n}</span><span class="zd-chip ${s.s}">${s.s === 'busy' ? 'مشغولة' : s.s === 'reserved' ? 'محجوزة' : 'متاحة'}</span></div>${os.length ? `<div class="zd-sub">${os.map(o => `<div><span class="num-font">${e(o.orderId)}</span> • ${e(STL[o.status] || '')}</div>`).join('')}</div>` : ''}${nx ? `<div class="zd-sub">حجز <span class="num-font">${fm(nx.start)}</span> • ${e(nx.name)}</div>` : ''}${os.length ? `<button class="btn-brand-outline" style="width:100%;margin-top:8px;padding:5px;font-size:11px" onclick="zdFree(${n})">${armed[n] ? 'اضغط للتأكيد' : 'تحرير الطاولة'}</button>` : ''}</div>`;
+    }).join('') + '</div>';
+}
+window.zdFree = function (n) {
+    if (!canStaff()) return toast('غير مصرّح', 'danger');
+    if (!armed[n]) { armed[n] = setTimeout(() => { delete armed[n]; rerenderStaff(); }, 4000); return rerenderStaff(); }
+    clearTimeout(armed[n]); delete armed[n];
+    dineOrders(n).forEach(o => { if (activeBranchAdminSession) updateBranchIsolatedOrderStatus(o.orderId, 'completed'); else updateAdminOrderStatus(o.orderId, 'completed'); });
+    toast('تم تحرير الطاولة ' + n, 'success'); setTimeout(rerenderStaff, 600);
+};
+function drawResList(el) {
+    if (!el) return; const today = getTodayIsoDate(), act = ['pending', 'confirmed', 'seated']; let html = '', total = 0, pend = 0;
+    Object.keys(RES).filter(d => d >= today).sort().forEach(d => {
+        const list = (RES[d] || []).filter(r => act.indexOf(r.status) >= 0).sort((a, b) => a.start - b.start); if (!list.length) return; total += list.length;
+        html += `<div class="zd-day">${e(dayLbl(d))} <span class="num-font">${d}</span></div>` + list.map(r => {
+            if (r.status === 'pending') pend++; const id = slug(r.id);
+            const btns = r.status === 'pending' ? [['confirmed', 'تأكيد', 1], ['cancelled', 'رفض', 0]] : r.status === 'confirmed' ? [['seated', 'وصل', 1], ['noshow', 'لم يحضر', 0], ['cancelled', 'إلغاء', 0]] : [['done', 'إنهاء', 1]];
+            return `<div class="zd-rv"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b style="font-size:12.5px">طاولة <span class="num-font">${Number(r.table)}</span> • <span class="num-font">${fm(r.start)}–${fm(r.end)}</span></b><span class="zd-chip ${r.status === 'pending' ? 'reserved' : 'free'}">${e(RST[r.status])}</span></div>
+            <div class="zd-sub">${e(r.name)} • <span class="num-font">${e(r.phone)}</span> • <span class="num-font">${Number(r.party)}</span> أشخاص${r.note ? '<br>' + e(r.note) : ''}</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px">${btns.map(([s, l, p]) => `<button class="btn-brand-${p ? 'solid' : 'outline'}" style="width:auto;padding:4px 11px;font-size:10.5px" onclick="zdSet('${d}','${id}','${s}')">${l}</button>`).join('')}<a class="btn-brand-outline" style="padding:4px 11px;font-size:10.5px" target="_blank" rel="noopener" href="https://wa.me/${waNum(r.phone)}">واتساب</a></div></div>`;
+        }).join('');
+    });
+    el.innerHTML = `<div class="clean-title" style="margin-top:12px"><span>الحجوزات القادمة</span><span class="menu-section-count num-font">${total}${pend ? ' • ' + pend + ' جديد' : ''}</span></div>` + (html || '<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:14px">لا توجد حجوزات فعّالة.</div>');
+}
+window.zdSet = async function (date, id, status) {
+    if (!canStaff()) return toast('غير مصرّح', 'danger'); if (!cloudDb) return toast('لا يوجد اتصال', 'danger');
+    const r = (RES[date] || []).find(x => slug(x.id) === id); if (!r) return;
+    try {
+        await statusTx(date, r.id, status);
+        const M = { confirmed: ['تم تأكيد حجزك', 'ننتظرك على الطاولة ' + r.table + ' في ' + fm(r.start)], cancelled: ['تعذر تأكيد حجزك', 'تم إلغاء حجز الطاولة ' + r.table + ' يوم ' + date + '. للاستفسار تواصل مع الفرع.'] }[status];
+        if (M) notifyPhone(r.phone, M[0], M[1] + '\n' + (br() ? br().name : ''));
+        toast('تم تحديث الحجز', 'success');
+    } catch (x) { toast(errMsg(x), 'danger'); }
+};
+function startRes() {
+    if (resStarted || !cloudDb || !canStaff()) return; resStarted = true;
+    cloudDb.collection('table_res').where('date', '>=', getTodayIsoDate()).onSnapshot(snap => { const m = {}; snap.forEach(d => { const x = d.data(); if (x && x.date) m[x.date] = Array.isArray(x.bookings) ? x.bookings : []; }); RES = m; rerenderStaff(); }, () => { resStarted = false; });
+}
+function drawBranchTables() { const s = $('branchAdminTablesSection'); if (!s || s.style.display !== 'block') return; drawBoard($('zdBrBoard')); drawResList($('zdBrRes')); }
+function baseUrl() { const u = String((safeGet('cc_site_links', {}) || {}).siteUrl || '').trim(); return /^https:\/\//.test(u) ? u.replace(/[?#].*$/, '') : location.origin + location.pathname; }
+const qrLink = n => baseUrl() + '?table=' + n + '&branch=sama';
+const qrImg = (n, s) => 'https://api.qrserver.com/v1/create-qr-code/?size=' + s + 'x' + s + '&margin=8&data=' + encodeURIComponent(qrLink(n));
+function drawAdminTables() {
+    const p = $('adminPanel-dineTables'); if (!p || !p.classList.contains('active')) return;
+    drawBoard($('zdAdBoard')); drawResList($('zdAdRes'));
+    $('zdAdQr').innerHTML = '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px">' + Array.from({ length: NT() }, (_, i) => { const n = i + 1; return `<div style="border:1px solid var(--border-subtle);border-radius:14px;padding:8px;text-align:center;background:#fff;color:#18181b"><div style="font-weight:900;font-size:14px">طاولة ${n}</div><img src="${e(qrImg(n, 180))}" alt="QR ${n}" style="width:100%;max-width:150px;aspect-ratio:1;margin:4px auto;display:block"><div class="num-font" dir="ltr" style="font-size:9px;word-break:break-all;color:#52525b">${e(qrLink(n))}</div></div>`; }).join('') + '</div>';
+}
+window.zdQrPrint = function () {
+    const b = br(), w = window.open('', '_blank'); if (!w) return toast('اسمح بالنوافذ المنبثقة للطباعة', 'danger');
+    const cards = Array.from({ length: NT() }, (_, i) => { const n = i + 1; return `<div class="c"><div class="b">${e(b ? b.name : '')}</div><div class="t">طاولة ${n}</div><img src="${e(qrImg(n, 300))}" alt=""><div class="s">امسح الكود واطلب من طاولتك</div></div>`; }).join('');
+    w.document.write('<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>باركودات الطاولات</title><style>body{font-family:Tahoma,Arial,sans-serif;margin:0;padding:12px}.g{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.c{border:2px solid #991b1b;border-radius:16px;padding:14px;text-align:center;page-break-inside:avoid}.b{font-size:13px;color:#52525b}.t{font-size:30px;font-weight:900;color:#991b1b;margin:4px 0}.c img{width:100%;max-width:260px}.s{font-size:13px;font-weight:700;margin-top:6px}button{margin:0 0 12px;padding:10px 20px;font-size:14px}@media print{button{display:none}}</style></head><body><button onclick="print()">طباعة</button><div class="g">' + cards + '</div></body></html>');
+    w.document.close();
+};
+function fillCfg() {
+    const set = (id, v) => { const el = $(id); if (el) el.value = v; };
+    set('zdTables', DC.tables); set('zdTax', DC.tax); set('zdCap', DC.capacity); set('zdFrom', DC.openFrom); set('zdTo', DC.openTo); set('zdSlot', DC.slot); set('zdDur', DC.duration); set('zdDays', DC.maxDays); set('zdNotice', DC.minNotice); set('zdGrace', DC.grace);
+    ['enabled', 'orderEnabled', 'reserveEnabled', 'autoConfirm'].forEach(k => { const el = $('zdC_' + k); if (el) el.checked = !!DC[k]; });
+}
+window.zdSaveCfg = function () {
+    if (!enforceMasterAdminGuard()) return;
+    const n = (id, a, b, d) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(b, Math.max(a, v)) : d; };
+    const from = $('zdFrom').value, to = $('zdTo').value; if (!/^\d{2}:\d{2}$/.test(from) || !/^\d{2}:\d{2}$/.test(to) || toMin(to) <= toMin(from)) return toast('ساعات الصالة غير صحيحة (النهاية بعد البداية)', 'danger');
+    const t0 = Date.now();
+    DC = { enabled: $('zdC_enabled').checked, orderEnabled: $('zdC_orderEnabled').checked, reserveEnabled: $('zdC_reserveEnabled').checked, autoConfirm: $('zdC_autoConfirm').checked, branchId: DC.branchId, tables: Math.round(n('zdTables', 1, 20, 7)), tax: Math.round(n('zdTax', 0, 5, 0.5) * 100) / 100, capacity: Math.round(n('zdCap', 1, 20, 4)), openFrom: from, openTo: to, slot: [15, 30, 60].indexOf(parseInt($('zdSlot').value, 10)) >= 0 ? parseInt($('zdSlot').value, 10) : 30, duration: Math.round(n('zdDur', 30, 240, 90)), maxDays: Math.round(n('zdDays', 1, 30, 14)), minNotice: Math.round(n('zdNotice', 0, 240, 30)), grace: Math.round(n('zdGrace', 0, 60, 15)), updatedAt: stampLocalModification('dine_cfg') };
+    safeSet('cc_dine_cfg', DC);
+    if (cloudDb) cloudDb.collection('settings').doc('dine_config').set(DC).then(() => { if (typeof omarPublished === 'function') omarPublished('إعدادات الصالة', t0); }).catch(err => toast('فشل النشر: ' + (err.code || err.message), 'danger')); else toast('حُفظ على هذا الجهاز فقط', 'danger');
+    syncDineUi(); strip(true); drawAdminTables(); renderDine();
+};
+
+/* ---------- تركيب الواجهة ---------- */
+document.addEventListener('DOMContentLoaded', () => {
+    const ac = $('appContainer');
+    if (ac) ac.insertAdjacentHTML('beforeend', `<div id="screen-dinein" class="app-screen"><header class="header"><button class="header-btn" onclick="navigateRouter('screen-home')" aria-label="عودة">${ico(I_X, 18)}</button><div style="font-weight:800;font-size:15px">الجلوس في الصالة</div><div style="width:38px"></div></header><div class="scrollable-content" id="zDineBody"></div></div>`);
+    const _nr = window.navigateRouter; window.navigateRouter = function (id) { _nr.apply(this, arguments); if (id === 'screen-dinein') renderDine(); };
+    const bar = document.querySelector('#screen-home .fulfillment-bar');
+    if (bar) { bar.insertAdjacentHTML('beforeend', '<button class="fulfillment-tab-btn" id="btnServiceDine" style="display:none" onclick="setServiceFulfillment(\'dinein\')">في الصالة</button>'); }
+    const bs = document.querySelector('#screen-home .branch-status-strip'); if (bs) bs.insertAdjacentHTML('afterend', '<div id="zDineStrip"></div>');
+    const cz = $('cartDeliveryZoneCard'); if (cz) cz.insertAdjacentHTML('afterend', '<div class="clean-card" id="zDineCard" style="display:none"></div>');
+    const out = document.querySelector('#sidebarDrawer [onclick*="triggerAccountSignOut"]'), wrap = out && out.parentElement;
+    if (wrap && !PR) wrap.insertAdjacentHTML('beforebegin', `<div class="drawer-item-row" id="zDineRow" style="display:none" onclick="zdTab('order');navigateRouter('screen-dinein');closeSidebarDrawer();"><div class="drawer-item-left">${ico(I_TABLE, 18)}<span>الصالة: اطلب من طاولتك واحجز</span></div><span style="color:var(--text-muted)">‹</span></div>`);
+    const fb = document.querySelector('#screen-branch-admin .fulfillment-bar'), host = $('branchAdminFeedbackSection');
+    if (fb && host) {
+        fb.insertAdjacentHTML('beforeend', '<button class="fulfillment-tab-btn" id="branchTabTablesBtn" style="display:none" onclick="switchBranchAdminTab(\'tables\')">الطاولات</button>');
+        host.insertAdjacentHTML('afterend', '<div id="branchAdminTablesSection" style="display:none"><div id="zdBrBoard"></div><div id="zdBrRes"></div></div>');
+        const _sw = window.switchBranchAdminTab;
+        window.switchBranchAdminTab = function (t) { _sw.apply(this, arguments); const on = t === 'tables', s = $('branchAdminTablesSection'), b = $('branchTabTablesBtn'); if (s) s.style.display = on ? 'block' : 'none'; if (b) b.classList.toggle('active', on); if (on) { startRes(); drawBranchTables(); } };
+    }
+    const sc = $('screen-master-admin') && $('screen-master-admin').querySelector('.scrollable-content');
+    if (sc) {
+        const f = (id, l, ex) => `<label style="font-size:11px;font-weight:700;display:block">${l}<input class="ios-input-field num-font" id="${id}" ${ex || ''}></label>`, cb = (k, l) => `<label style="display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700"><input type="checkbox" id="zdC_${k}">${l}</label>`;
+        sc.insertAdjacentHTML('beforeend', `<div id="adminPanel-dineTables" class="admin-sub-panel"><div class="admin-panel-topbar"><button class="btn-brand-outline" style="padding:5px 10px;font-size:11px;" onclick="backToAdminHub()">→ الرئيسية</button><strong style="font-size:13.5px;color:var(--brand-primary);">طاولات الصالة (سما الروسان)</strong><div style="width:45px;"></div></div>
+        <div class="clean-card"><div class="clean-title">حالة الطاولات الآن</div><div id="zdAdBoard"></div><div id="zdAdRes"></div></div>
+        <div class="clean-card"><div class="clean-title">الإعدادات</div><div style="display:flex;flex-direction:column;gap:8px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${cb('enabled', 'تفعيل الصالة')}${cb('orderEnabled', 'الطلب من الطاولة')}${cb('reserveEnabled', 'حجز الطاولات')}${cb('autoConfirm', 'تأكيد الحجز تلقائياً')}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${f('zdTables', 'عدد الطاولات', 'type="number" min="1" max="20"')}${f('zdTax', 'ضريبة الصالة لكل طلب (د.أ)', 'type="number" min="0" max="5" step="0.05"')}${f('zdCap', 'أشخاص لكل طاولة', 'type="number" min="1" max="20"')}${f('zdDur', 'مدة الحجز (دقيقة)', 'type="number" min="30" max="240"')}${f('zdFrom', 'بداية ساعات الصالة', 'type="time"')}${f('zdTo', 'نهاية ساعات الصالة', 'type="time"')}
+        <label style="font-size:11px;font-weight:700;display:block">فاصل المواعيد<select class="ios-input-field" id="zdSlot"><option value="15">15 دقيقة</option><option value="30">30 دقيقة</option><option value="60">60 دقيقة</option></select></label>${f('zdDays', 'أقصى أيام للحجز مقدماً', 'type="number" min="1" max="30"')}${f('zdNotice', 'أقل مهلة قبل الموعد (دقيقة)', 'type="number" min="0" max="240"')}${f('zdGrace', 'دقائق انتظار العميل', 'type="number" min="0" max="60"')}</div><button class="btn-brand-solid" onclick="zdSaveCfg()">حفظ ونشر</button></div></div>
+        <div class="clean-card"><div class="clean-title"><span>باركود كل طاولة</span><button class="btn-brand-outline" style="padding:3px 10px;font-size:10.5px" onclick="zdQrPrint()">طباعة الكل</button></div><div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:8px;line-height:1.8">يفتح الباركود الموقع على طاولته مباشرة. تُنشأ صورة الباركود عبر خدمة api.qrserver.com، ويحمل رابط الموقع فقط. ضع الباركود على الطاولة المطابقة لرقمه.</div><div id="zdAdQr"></div></div></div>`);
+        const g = document.querySelector('[onclick="openAdminSubPanel(\'appSettings\')"]');
+        if (g) g.parentNode.insertAdjacentHTML('beforeend', `<div class="admin-module-card" onclick="openAdminSubPanel('dineTables')"><div class="admin-module-icon">${ico(I_TABLE, 20)}</div><div><div style="font-size:13px;font-weight:800;color:var(--text-primary);">طاولات الصالة</div><div style="font-size:10px;color:var(--text-secondary);margin-top:2px;">الطلب من الطاولة والحجز والضريبة</div></div></div>`);
+        const _o = window.openAdminSubPanel;
+        window.openAdminSubPanel = function (k) { _o(k); if (k === 'dineTables' && $('adminPanel-dineTables').classList.contains('active')) { startRes(); fillCfg(); drawAdminTables(); } };
+    }
+    markTabs(); strip(true);
+    /* استرجاع الجلسة وفتح الطاولة من الباركود */
+    setTimeout(() => {
+        try {
+            const q = parseInt(sessionStorage.getItem('cc_dine_qr') || '', 10); sessionStorage.removeItem('cc_dine_qr');
+            if (q > 0 && dineAvail() && q <= NT()) { guestBrowsingActive = true; const g = $('authGatekeeperOverlay'); if (g) g.classList.remove('active'); startAtTable(q); }
+            else if (DINE.on && DINE.table && dineAvail()) window.setServiceFulfillment('dinein');
+            else if (DINE.on) { DINE.on = false; saveDine(); }
+        } catch (x) { console.warn('dine init', x); }
+    }, 1500);
+    const t = setInterval(() => {
+        if (!cloudDb) return; clearInterval(t);
+        cloudDb.collection('settings').doc('dine_config').onSnapshot(s => { if (!s.exists) return; const d = s.data(); if ((d.updatedAt || 0) < getLocalModificationStamp('dine_cfg')) return; DC = Object.assign({}, DD, d); safeSet('cc_dine_cfg', DC); syncDineUi(); strip(true); if ($('screen-dinein').classList.contains('active')) renderDine(); }, () => {});
+        cloudDb.collection('table_busy').where('date', '>=', getTodayIsoDate()).onSnapshot(snap => { const m = {}; snap.forEach(d => { const x = d.data(); if (x && x.date) m[x.date] = Array.isArray(x.slots) ? x.slots : []; }); BUSY = m; busyLoaded = true; if ($('screen-dinein').classList.contains('active')) renderDine(); rerenderStaff(); }, () => {});
+    }, 600);
+});
+/* رابط الباركود: ?table=N */
+try { const u = new URL(location.href), t = parseInt(u.searchParams.get('table'), 10); if (t > 0) { u.searchParams.delete('table'); u.searchParams.delete('branch'); history.replaceState(null, '', u.pathname + u.search + u.hash); sessionStorage.setItem('cc_dine_qr', String(t)); } } catch (x) {}
+})();
+</script>
+</body>
+</html>
