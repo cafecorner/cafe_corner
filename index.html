@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app; frame-src https://*.firebaseapp.com https://apis.google.com; object-src 'none'; manifest-src 'self' blob:; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://api.open-meteo.com https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://*.cloudfunctions.net https://*.run.app; frame-src https://*.firebaseapp.com https://apis.google.com; object-src 'none'; manifest-src 'self' blob:; base-uri 'none'; form-action 'none'">
     <title>COFFEE CORNER | كافيه كورنر</title>
     
     <meta name="theme-color" content="#991b1b">
@@ -9951,7 +9951,7 @@ function poll() {
         drawBar();
     } catch (x) { console.warn('notify poll', x); }
 }
-setInterval(poll, 400);
+setInterval(poll, 2000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
 /* ---------- عناصر في القائمة الجانبية + Service Worker ---------- */
@@ -11234,7 +11234,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const t = setInterval(() => { if (!cloudDb) return; clearInterval(t); cloudDb.collection('settings').doc('app_intro').onSnapshot(s => { if (s.exists) { IC = s.data(); safeSet('cc_app_intro', IC); themeGate(); } }, () => {}); }, 600);
 });
-showIntro(false);
 })();
 
 </script>
@@ -13000,6 +12999,116 @@ document.addEventListener('DOMContentLoaded', () => {
 try { const u = new URL(location.href), t = parseInt(u.searchParams.get('table'), 10); if (t > 0) { u.searchParams.delete('table'); u.searchParams.delete('branch'); history.replaceState(null, '', u.pathname + u.search + u.hash); sessionStorage.setItem('cc_dine_qr', String(t)); } } catch (x) {}
 })();
 
+</script>
+<script>
+/* ===== R) الواجهة الجديدة: طقس حي، ثيم زجاجي، صالة 3D، أصناف، انترو 3D، مزامنة أخف ===== */
+(function () {
+const $ = i => document.getElementById(i), PR = document.documentElement.getAttribute('data-portal');
+if (PR) return;
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+/* مزامنة أخف: الزبون ينزّل بياناته فقط، والموظف ينزّل الكل */
+const CR = window.firebase && firebase.firestore && firebase.firestore.CollectionReference.prototype;
+if (CR) { const orig = CR.onSnapshot; CR.onSnapshot = function (next, err) {
+    const id = this.id, ref = this; if (!['users', 'sales_ledger', 'daily_closings'].includes(id)) return orig.apply(this, arguments);
+    let key = null, un = null;
+    const tick = () => { const staff = !!activeSecuritySession, ph = (activeCustomer && activeCustomer.phone) || '', k = staff ? 'staff' : ph; if (k === key) return; key = k; if (un) un(); un = null;
+        if (staff) un = orig.call(ref, next, err);
+        else if (ph && id !== 'daily_closings') un = orig.call(ref.where(id === 'users' ? firebase.firestore.FieldPath.documentId() : 'customerPhone', '==', ph), next, err);
+        const by = activeCustomer && !activeCustomer.referralRewardClaimed && activeCustomer.referredBy;
+        if (by && cloudDb) cloudDb.collection('users').doc(by).get().then(d => { if (d.exists) allRegisteredCustomers[by] = d.data(); }).catch(() => {}); };
+    tick(); setInterval(tick, 1500); return () => un && un(); }; }
+
+const css = document.createElement('style');
+css.textContent = `
+body.zr.dark-mode{--bg-main:#0b0807!important;--bg-surface:rgba(255,255,255,.055)!important;--bg-card:rgba(255,255,255,.065)!important;--bg-elevated:rgba(255,255,255,.09)!important;--border-subtle:rgba(255,255,255,.1)!important;--border-strong:rgba(255,255,255,.18)!important;background:transparent!important}
+body.zr.dark-mode .app-container,body.zr.dark-mode .app-screen{background:transparent}
+body.zr.dark-mode .bottom-nav-bar,body.zr.dark-mode .header,body.zr.dark-mode .sidebar-drawer,body.zr.dark-mode .floating-cart-summary-dock,body.zr.dark-mode [id^="modal"]>div,body.zr.dark-mode #modalEditAccountComprehensive{background:#15100e!important}
+body.zr.dark-mode .product-price,body.zr.dark-mode .branch-status-strip span{color:#f2b8a0}body.zr.dark-mode.branch-sama-theme .product-price{color:#95d5b2}
+#zrBg{display:none;position:fixed;inset:0;z-index:-1;background:#0b0807;overflow:hidden}body.zr.dark-mode #zrBg{display:block}
+#zrBg i{position:absolute;width:90vmax;height:90vmax;border-radius:50%;background:radial-gradient(circle,var(--c),transparent 62%);animation:zrF 18s ease-in-out infinite alternate;will-change:transform}
+@keyframes zrF{to{transform:translate(28vw,18vh) scale(1.2)}}
+body.zr .home-hero-header{background:transparent;box-shadow:none;padding-bottom:6px}
+.zr-top{display:flex;align-items:center;gap:10px;margin-bottom:12px}.zr-top .home-search-box{flex:1;min-width:0;border-radius:99px;height:44px}
+.zr-bell{width:44px;height:44px;border-radius:50%;border:1px solid var(--border-subtle);background:var(--bg-card);color:var(--text-primary);position:relative;cursor:pointer;flex-shrink:0}
+.zr-bell b{position:absolute;top:-2px;left:-2px;min-width:17px;border-radius:9px;background:#ef4444;color:#fff;font-size:10px;line-height:17px}.zr-bell b:empty{display:none}
+.zr-top .avatar-circle{cursor:pointer;background:var(--brand-primary)}
+body.zr .home-hero-top,body.zr .home-hero-top .home-user-badge>div{color:var(--text-primary)}body.zr .home-hero-top [data-i18n="welcome"]{color:var(--text-secondary)!important}
+body.zr .branch-badge-pill{background:var(--bg-card);border-color:var(--border-subtle);color:var(--text-primary)}
+body.zr .stat-card-glass{background:var(--bg-card);border-color:var(--border-subtle);border-radius:22px;padding:16px;color:var(--text-primary)}body.zr .stat-card-glass div{color:inherit!important}
+body.zr .home-search-wrap{padding-bottom:6px}
+.product-grid{grid-template-columns:1fr!important;gap:12px}
+.product-card{flex-direction:row;border-radius:20px;padding:10px;gap:10px;content-visibility:auto;contain-intrinsic-size:auto 128px}
+.product-img-box{width:108px;flex-shrink:0;aspect-ratio:1;border-radius:14px;align-self:center}.product-meta{padding:2px;min-width:0}.product-name{font-size:14.5px}.product-desc{font-size:11px}.product-cat-pill{display:none}
+.zd-grid{grid-template-columns:repeat(3,1fr)!important;gap:26px 14px!important;padding:30px 14px;border-radius:22px;transform:perspective(900px) rotateX(32deg);transform-style:preserve-3d;background:repeating-conic-gradient(#3a2a22 0 25%,#31231c 0 50%) 0 0/48px 48px;box-shadow:0 30px 40px rgba(0,0,0,.45)}
+.zd-t{border-radius:50%!important;border:0!important;background:radial-gradient(circle at 35% 28%,#e8c99a,#a8743f 70%)!important;color:#2a1408!important;box-shadow:0 7px 0 #6b4423,0 18px 14px rgba(0,0,0,.5);transition:transform .25s,box-shadow .25s;position:relative;transform:translateZ(8px)}
+.zd-t::before,.zd-t::after{content:"";position:absolute;width:40%;height:13%;border-radius:8px;background:#7a1f1f;left:30%;top:-15%}.zd-t::after{top:auto;bottom:-20%}
+.zd-t small{color:#7a1f1f!important}.zd-t.sel{transform:translateZ(42px) scale(1.08);background:radial-gradient(circle at 35% 28%,#c0392b,#7f1d1d 75%)!important;color:#fff!important;box-shadow:0 8px 0 #4a0f0f,0 34px 22px rgba(0,0,0,.55)}.zd-t.sel small{color:#fff!important}
+#zrSky{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:900}
+#zrIn{position:fixed;inset:0;z-index:2147483300;background:radial-gradient(circle at 50% 40%,#5a1a16,#0b0403 75%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;color:#fff;transition:opacity .7s,transform .7s;overflow:hidden}
+#zrIn.out{opacity:0;transform:scale(1.25);pointer-events:none}
+.z3{width:220px;height:220px;perspective:800px;position:relative}.z3w{position:absolute;inset:0;transform-style:preserve-3d;animation:zrIn3 1.6s cubic-bezier(.2,.9,.2,1) both}
+@keyframes zrIn3{from{transform:translateY(120px) rotateX(-75deg) scale(.2);opacity:0}to{transform:rotateX(-18deg);opacity:1}}
+.zcup,.zorb{position:absolute;left:50%;top:50%;transform-style:preserve-3d;animation:zrSp 5s linear infinite}@keyframes zrSp{to{transform:rotateY(360deg)}}
+.zcup i{position:absolute;width:18px;height:112px;left:-9px;top:-56px;border-radius:0 0 8px 8px}.zcup s{position:absolute;width:126px;height:126px;left:-63px;top:-119px;border-radius:50%;background:radial-gradient(circle,#c98a4b,#5a2d12 60%,#f3e6d3 64%);transform:rotateX(90deg)}
+.zorb{animation-duration:3.2s;animation-direction:reverse}.zorb i{position:absolute;width:13px;height:18px;border-radius:50%;background:linear-gradient(90deg,#8a5a36 42%,#2a1408 50%,#8a5a36 58%)}
+.zname{font:900 30px var(--font-num);letter-spacing:3px;display:flex;direction:ltr;perspective:600px}.zname span{animation:zrL .8s cubic-bezier(.2,1.3,.3,1) both;white-space:pre}
+@keyframes zrL{from{opacity:0;transform:rotateX(90deg) translateY(30px)}}`;
+document.head.appendChild(css);
+
+/* انترو 3D */
+function intro(force) {
+    if (!force && sessionStorage.getItem('cc_intro_seen')) return; sessionStorage.setItem('cc_intro_seen', '1');
+    const el = document.createElement('div'); el.id = 'zrIn';
+    const cup = Array.from({ length: 24 }, (_, i) => `<i style="transform:rotateY(${i * 15}deg) translateZ(62px);background:hsl(36 45% ${Math.round(70 + 22 * Math.cos(i * Math.PI / 12))}%)"></i>`).join('');
+    const beans = Array.from({ length: 8 }, (_, i) => `<i style="transform:rotateY(${i * 45}deg) translateZ(112px) translateY(${i % 2 ? 26 : -34}px) rotate(${i * 40}deg)"></i>`).join('');
+    el.innerHTML = `<div class="z3"><div class="z3w"><div class="zcup">${cup}<s></s></div><div class="zorb">${beans}</div></div></div><div class="zname">${[...'COFFEE CORNER'].map((c, i) => `<span style="animation-delay:${.7 + i * .07}s">${c}</span>`).join('')}</div><div style="font-size:13px;color:#e6c28a">كافيه كورنر</div>`;
+    document.body.appendChild(el);
+    let done = false; const end = () => { if (done) return; done = true; el.classList.add('out'); setTimeout(() => { el.remove(); if (!force && !safeGet('cc_tour_done', false) && window.omarOpenTour) omarOpenTour(); }, 700); };
+    el.onclick = end; setTimeout(end, calm ? 1200 : 3800);
+}
+intro();
+
+/* الطقس الحي حسب الفرع */
+const GEO = [[32.68, 35.80], [32.66, 35.81]], force = new URLSearchParams(location.search).get('weather');
+let mode = '', drops = [], raf = 0, cv, cx, seen = null;
+function frame() {
+    const w = cv.width, h = cv.height, snow = mode === 'snow'; cx.clearRect(0, 0, w, h);
+    cx.strokeStyle = 'rgba(174,205,255,.55)'; cx.fillStyle = 'rgba(255,255,255,.85)'; cx.lineWidth = 1.2; cx.beginPath();
+    drops.forEach(d => { d.y += snow ? d.v * .12 : d.v; d.x += snow ? Math.sin((d.y + d.p) / 40) * .6 : -1; if (d.y > h) { d.y = -10; d.x = Math.random() * w; }
+        if (snow) { cx.moveTo(d.x + d.r, d.y); cx.arc(d.x, d.y, d.r, 0, 7); } else { cx.moveTo(d.x, d.y); cx.lineTo(d.x - 1.5, d.y + d.r * 6); } });
+    snow ? cx.fill() : cx.stroke(); raf = requestAnimationFrame(frame);
+}
+function sky(m) {
+    mode = m; cancelAnimationFrame(raf); cv.width = innerWidth; cv.height = innerHeight; cx.clearRect(0, 0, cv.width, cv.height); if (!m || calm) return;
+    drops = Array.from({ length: m === 'snow' ? 70 : 90 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, v: 7 + Math.random() * 7, r: 1.2 + Math.random() * 2, p: Math.random() * 99 })); frame();
+}
+async function weather() {
+    if (force === 'rain' || force === 'snow') return sky(force);
+    const i = currentBranchIndex === 1 ? 1 : 0, b = branchesContacts[i] || {}, la = Number(b.lat) || GEO[i][0], lo = Number(b.lng) || GEO[i][1];
+    try { const j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=weather_code`)).json(), c = j.current.weather_code;
+        sky((c >= 71 && c <= 77) || c === 85 || c === 86 ? 'snow' : (c >= 51 && c <= 67) || c >= 80 ? 'rain' : ''); } catch (x) { sky(''); }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    window.zxPreview = () => intro(true);
+    if (!safeGet('cc_zr_dark', false)) { safeSet('cc_zr_dark', true); toggleDarkModeSetting(true); const t = $('sidebarDarkModeToggle'); if (t) t.checked = true; }
+    document.body.classList.add('zr');
+    document.body.insertAdjacentHTML('afterbegin', '<div id="zrBg"><i style="--c:rgba(153,27,27,.5);top:-35vmax;right:-30vmax"></i><i style="--c:rgba(197,155,99,.22);bottom:-40vmax;left:-40vmax;animation-delay:-9s"></i></div>');
+    cv = document.createElement('canvas'); cv.id = 'zrSky'; document.body.appendChild(cv); cx = cv.getContext('2d');
+    const head = document.querySelector('.home-hero-header'), av = $('homeUserAvatarChar'), search = document.querySelector('.home-search-box');
+    if (head && av && search) {
+        const top = document.createElement('div'); top.className = 'zr-top'; av.onclick = () => openSidebarDrawer();
+        top.append(av, search); top.insertAdjacentHTML('beforeend', '<button class="zr-bell" aria-label="التنبيهات" onclick="openCustomerNotificationsModal()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><b></b></button>'); head.prepend(top);
+    }
+    setInterval(() => {
+        const b = document.querySelector('.zr-bell b'), n = $('drawerNotifBadgeCount'); if (b && n) { const t = activeCustomer && n.textContent !== '0' ? n.textContent : ''; if (b.textContent !== t) b.textContent = t; }
+        const admin = document.querySelector('#screen-master-admin.active,#screen-branch-admin.active'); cv.style.display = admin || document.hidden ? 'none' : '';
+        if (seen !== currentBranchIndex) { seen = currentBranchIndex; weather(); }
+    }, 2000);
+    setInterval(weather, 600000);
+});
+})();
 </script>
 </body>
 </html>
