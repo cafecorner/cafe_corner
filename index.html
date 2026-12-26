@@ -13045,27 +13045,30 @@ body.zr .home-search-wrap{padding-bottom:6px}
 .zd-t::before,.zd-t::after{content:"";position:absolute;width:40%;height:13%;border-radius:8px;background:#7a1f1f;left:30%;top:-15%}.zd-t::after{top:auto;bottom:-20%}
 .zd-t small{color:#7a1f1f!important}.zd-t.sel{transform:translateZ(42px) scale(1.08);background:radial-gradient(circle at 35% 28%,#c0392b,#7f1d1d 75%)!important;color:#fff!important;box-shadow:0 8px 0 #4a0f0f,0 34px 22px rgba(0,0,0,.55)}.zd-t.sel small{color:#fff!important}
 #zrSky{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:900}
-#zrIn{position:fixed;inset:0;z-index:2147483300;background:radial-gradient(circle at 50% 40%,#5a1a16,#0b0403 75%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;color:#fff;transition:opacity .7s,transform .7s;overflow:hidden}
-#zrIn.out{opacity:0;transform:scale(1.25);pointer-events:none}
-.z3{width:220px;height:220px;perspective:800px;position:relative}.z3w{position:absolute;inset:0;transform-style:preserve-3d;animation:zrIn3 1.6s cubic-bezier(.2,.9,.2,1) both}
-@keyframes zrIn3{from{transform:translateY(120px) rotateX(-75deg) scale(.2);opacity:0}to{transform:rotateX(-18deg);opacity:1}}
-.zcup,.zorb{position:absolute;left:50%;top:50%;transform-style:preserve-3d;animation:zrSp 5s linear infinite}@keyframes zrSp{to{transform:rotateY(360deg)}}
-.zcup i{position:absolute;width:18px;height:112px;left:-9px;top:-56px;border-radius:0 0 8px 8px}.zcup s{position:absolute;width:126px;height:126px;left:-63px;top:-119px;border-radius:50%;background:radial-gradient(circle,#c98a4b,#5a2d12 60%,#f3e6d3 64%);transform:rotateX(90deg)}
-.zorb{animation-duration:3.2s;animation-direction:reverse}.zorb i{position:absolute;width:13px;height:18px;border-radius:50%;background:linear-gradient(90deg,#8a5a36 42%,#2a1408 50%,#8a5a36 58%)}
-.zname{font:900 30px var(--font-num);letter-spacing:3px;display:flex;direction:ltr;perspective:600px}.zname span{animation:zrL .8s cubic-bezier(.2,1.3,.3,1) both;white-space:pre}
-@keyframes zrL{from{opacity:0;transform:rotateX(90deg) translateY(30px)}}`;
+#zrIn{position:fixed;inset:0;z-index:2147483300;background:#141516;color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;transition:opacity .5s}
+#zrIn.out{opacity:0;pointer-events:none}#zrIn.out .cr-id{transform:scale(.35) translateY(-80vh)}
+#zrIn svg{fill:none;stroke-linecap:round}#zrIn path{stroke-dasharray:1;stroke-dashoffset:1}
+.cr-line{position:absolute;left:0;bottom:18%;width:100%;height:36%;filter:drop-shadow(0 0 10px #4ade80)}.cr-line path{stroke:#86efac;stroke-width:2.5;animation:crDraw 1.4s ease-in-out forwards}
+.cr-mid{position:relative;width:270px;height:270px;display:flex;align-items:center;justify-content:center}
+.cr-steam{position:absolute;inset:0;width:100%;height:100%;filter:blur(2px)}.cr-steam path{stroke:rgba(235,245,238,.4);stroke-width:3;animation:crDraw 1.2s ease-out .35s forwards,crFade .8s ease 1.4s forwards}
+.cr-steam path+path{animation-delay:.5s,1.5s}
+.cr-id{position:relative;text-align:center;opacity:0;clip-path:inset(0 0 100% 0);animation:crShow .9s ease .9s forwards;transition:transform .5s ease-in}
+.cr-id img{width:104px;height:104px;border-radius:26px;object-fit:contain;display:block;margin:0 auto 14px;box-shadow:0 0 34px rgba(74,222,128,.45)}
+.cr-name{font:800 27px var(--font-num);letter-spacing:3px;direction:ltr;text-shadow:0 0 22px rgba(74,222,128,.7)}.cr-ar{font-size:13px;color:#b7e4c7;margin-top:6px}
+@keyframes crDraw{to{stroke-dashoffset:0}}@keyframes crFade{to{opacity:0}}@keyframes crShow{to{opacity:1;clip-path:inset(-20% -20% -20% -20%)}}`;
 document.head.appendChild(css);
 
-/* انترو 3D */
+/* انترو Corner Reveal (حوالي 2.5 ثانية) */
 function intro(force) {
     if (!force && sessionStorage.getItem('cc_intro_seen')) return; sessionStorage.setItem('cc_intro_seen', '1');
+    const app = safeGet('cc_app_config', {}), logo = /^(data:image|https:)/.test(app.icon || '') ? `<img src="${app.icon}" alt="">` : '';
     const el = document.createElement('div'); el.id = 'zrIn';
-    const cup = Array.from({ length: 24 }, (_, i) => `<i style="transform:rotateY(${i * 15}deg) translateZ(62px);background:hsl(36 45% ${Math.round(70 + 22 * Math.cos(i * Math.PI / 12))}%)"></i>`).join('');
-    const beans = Array.from({ length: 8 }, (_, i) => `<i style="transform:rotateY(${i * 45}deg) translateZ(112px) translateY(${i % 2 ? 26 : -34}px) rotate(${i * 40}deg)"></i>`).join('');
-    el.innerHTML = `<div class="z3"><div class="z3w"><div class="zcup">${cup}<s></s></div><div class="zorb">${beans}</div></div></div><div class="zname">${[...'COFFEE CORNER'].map((c, i) => `<span style="animation-delay:${.7 + i * .07}s">${c}</span>`).join('')}</div><div style="font-size:13px;color:#e6c28a">كافيه كورنر</div>`;
+    el.innerHTML = `<svg class="cr-line" viewBox="0 0 400 200" preserveAspectRatio="none"><path pathLength="1" d="M-20 170C110 185 190 130 260 80S360 30 420 25"/></svg>
+    <div class="cr-mid"><svg class="cr-steam" viewBox="0 0 120 120"><path pathLength="1" d="M38 112C10 85 58 70 40 45S45 15 52 6"/><path pathLength="1" d="M62 114C90 88 40 68 64 42S70 14 62 4"/><path pathLength="1" d="M86 110C104 86 72 72 88 50S86 22 76 14"/></svg>
+    <div class="cr-id">${logo}<div class="cr-name">COFFEE CORNER</div><div class="cr-ar">كافيه كورنر</div></div></div>`;
     document.body.appendChild(el);
-    let done = false; const end = () => { if (done) return; done = true; el.classList.add('out'); setTimeout(() => { el.remove(); if (!force && !safeGet('cc_tour_done', false) && window.omarOpenTour) omarOpenTour(); }, 700); };
-    el.onclick = end; setTimeout(end, calm ? 1200 : 3800);
+    let done = false; const end = () => { if (done) return; done = true; el.classList.add('out'); setTimeout(() => { el.remove(); if (!force && !safeGet('cc_tour_done', false) && window.omarOpenTour) omarOpenTour(); }, 500); };
+    el.onclick = end; setTimeout(end, calm ? 800 : 2100);
 }
 intro();
 
@@ -13107,6 +13110,56 @@ document.addEventListener('DOMContentLoaded', () => {
         if (seen !== currentBranchIndex) { seen = currentBranchIndex; weather(); }
     }, 2000);
     setInterval(weather, 600000);
+});
+})();
+</script>
+<script>
+/* ===== S) ترتيب الرئيسية: شريط نقاط، كرت الفرع، تنقل سفلي، صنفين بالسطر ===== */
+(function () {
+if (document.documentElement.getAttribute('data-portal')) return;
+const $ = i => document.getElementById(i), q = s => document.querySelector(s);
+const ic = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">${d}</svg>`;
+const css = document.createElement('style');
+css.textContent = `
+body.zr.dark-mode{--bg-main:#171719!important;--bg-surface:#212124!important;--bg-card:#232326!important;--bg-elevated:#2c2c30!important;--border-subtle:#333338!important;--border-strong:#45454b!important;background:#171719!important}
+body.zr.dark-mode #zrBg{display:none}
+body.zr .home-hero-header{padding:16px 14px 0}.zr-top,.home-stats-duo,.branch-status-strip,.branch-badge-pill{display:none!important}
+.zs-act{display:flex;gap:8px}.zs-act>button{width:40px!important;height:40px!important;border-radius:50%;background:var(--bg-card)!important;color:var(--text-primary)!important;border:1px solid var(--border-subtle)!important}
+.home-hero-header .home-search-box{height:48px;border-radius:99px;margin-top:4px}
+.zs-box{margin:12px 14px;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:18px;padding:12px}
+.zs-line{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;background:none;border:0;font:inherit;color:var(--text-primary);text-align:start;cursor:pointer}
+.zs-line small{display:block;font-size:11px;color:var(--text-secondary)}.zs-line b{font-size:14.5px}
+.zs-box .fulfillment-bar{margin:10px 0 0;border:0;border-top:1px solid var(--border-subtle);border-radius:0;padding:10px 0 0;background:none;box-shadow:none}
+.zs-gold{color:#d4a94f;flex-shrink:0}
+.zs-h{margin:4px 14px 10px;font-size:18px;font-weight:800}
+.product-grid{grid-template-columns:1fr 1fr!important;gap:10px!important}
+.product-card{flex-direction:column!important;padding:8px!important;gap:6px!important;border-radius:16px!important;contain-intrinsic-size:auto 220px!important}
+.product-img-box{width:100%!important;aspect-ratio:4/3!important;border-radius:12px!important}.product-desc{display:none}.product-name{font-size:13px!important}
+.product-fav-btn{width:26px!important;height:26px!important}
+.btn-add-mini{width:34px;height:34px;padding:0;border-radius:50%;background:var(--brand-primary);color:#fff;font-size:0}.btn-add-mini::after{content:"+";font-size:22px;line-height:1}
+.nav-center-scan-btn{display:none!important}
+.hala-floating-launcher{bottom:82px!important;left:12px;padding:4px!important}.hala-floating-launcher>div:last-child{display:none}.hala-floating-launcher.lifted{bottom:156px!important}`;
+document.head.appendChild(css);
+document.addEventListener('DOMContentLoaded', () => {
+    const head = q('.home-hero-header'), badge = q('.home-user-badge'), av = $('homeUserAvatarChar'), search = q('.home-search-box'), bell = q('.zr-bell'), cart = q('.home-hero-top [onclick*="screen-cart"]'), bar = q('#screen-home .fulfillment-bar'), chips = $('menuCategoriesScrollChips');
+    if (!head || !badge || !av || !search || !bar || !chips) return;
+    badge.prepend(av); av.onclick = null;
+    const act = document.createElement('div'); act.className = 'zs-act'; if (bell) act.append(bell); if (cart) act.append(cart);
+    q('.home-hero-top').append(act); head.append(search);
+    const box = document.createElement('div'); box.className = 'zs-box';
+    box.innerHTML = '<button class="zs-line" onclick="openBranchPickerModal()"><span><small id="zsMode"></small><b id="zsBranch"></b></span><span>⌄</span></button>';
+    box.append(bar); head.after(box);
+    box.insertAdjacentHTML('afterend', '<div class="zs-box"><button class="zs-line" onclick="navigateRouter(\'screen-rewards\')"><span class="zs-gold">' + ic('<circle cx="12" cy="8" r="6"/><path d="M8.5 13L7 22l5-3 5 3-1.5-9"/>') + '</span><span style="flex:1"><b class="num-font" id="zsPts">0</b> <b>نقطة</b><small id="zsTier"></small></span><span>‹</span></button></div>');
+    chips.insertAdjacentHTML('beforebegin', '<div class="zs-h">تصفح المنيو</div>');
+    const orders = $('tabBtnTrack'), rewards = $('tabBtnRewards'); if (orders) { orders.querySelector('span').textContent = 'طلباتي'; orders.querySelector('span').removeAttribute('data-i18n'); }
+    const set = (i, v) => { const el = $(i); if (el && el.textContent !== v) el.textContent = v; };
+    const sync = () => {
+        const dine = $('btnServiceDine');
+        set('zsMode', dine && dine.classList.contains('active') ? 'الطلب من الطاولة في' : currentFulfillmentMode === 'pickup' ? 'الاستلام من' : 'التوصيل عبر');
+        set('zsBranch', (branchesContacts[currentBranchIndex] || branchesContacts[0]).name);
+        set('zsPts', $('homePointsCounter').textContent); set('zsTier', $('homeTierTitleLabel').textContent + ' · استبدال النقاط');
+    };
+    sync(); setInterval(sync, 700);
 });
 })();
 </script>
