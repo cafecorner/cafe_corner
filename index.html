@@ -4363,8 +4363,8 @@ function normalizeBranchZones(branchObj, idx) {
 
 let activeCustomer = safeGet('cc_active_client_user', null);
 let allRegisteredCustomers = safeGet('cc_crm_directory', {});
-let productsList = safeGet('cc_catalog', COMPREHENSIVE_CATALOG);
-if (!Array.isArray(productsList) || productsList.length === 0) { productsList = COMPREHENSIVE_CATALOG; safeSet('cc_catalog', productsList); }
+let productsList = safeGet('cc_cloud_catalog', []);
+if (!Array.isArray(productsList)) productsList = [];
 
 let systemFlavors = safeGet('cc_flavors_catalog', DEFAULT_FLAVORS);
 if (!Array.isArray(systemFlavors) || systemFlavors.length === 0) { systemFlavors = DEFAULT_FLAVORS; safeSet('cc_flavors_catalog', systemFlavors); }
@@ -9459,6 +9459,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     setAppLanguage(currentAppLang);
 
+    try {
     runAutoCleanupPolicies();
     applyBranchColorTheme(currentBranchIndex);
     renderCategoryChips();
@@ -9469,15 +9470,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     refreshFloatingCartDock();
     enforceAuthGatekeeper();
     handleUrlHashRouting();
+    } catch (x) { console.warn('ui init', x); }
 
     try {
         if (window.firebase && !firebase.apps.length) {
             firebase.initializeApp(FIREBASE_CONFIG);
-            if (firebase.auth) await firebase.auth().signInAnonymously().catch(() => {});
+            if (firebase.auth) await Promise.race([firebase.auth().signInAnonymously().catch(x => console.warn('auth', x)), new Promise(r => setTimeout(r, 5000))]);
             cloudDb = firebase.firestore();
-            try { cloudDb.settings({ experimentalAutoDetectLongPolling: true, merge: true }); cloudDb.enablePersistence({ synchronizeTabs: true }).catch(() => {}); } catch (e) {}
+            try { cloudDb.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (e) {}
             attachCloudRealtimeListeners();
-            seedInitialCloudDefaultsIfEmpty();
         }
     } catch (e) {
         console.warn("Cloud init error:", e);
@@ -9841,7 +9842,7 @@ function ac() {
 }
 ['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, ac, { passive: true }));
 const SEQ = { order: (() => { const a = []; for (let c = 0; c < 4; c++) [[988, 0], [1319, .14], [1568, .28], [1319, .42], [1760, .56]].forEach(([f, t]) => a.push([f, t + c * .85])); return a; })(),
-    status: [[587, 0], [784, .14]], ready: [[784, 0], [988, .16], [1319, .32], [1568, .5]], done: [[523, 0], [659, .12], [784, .24], [1047, .36], [1319, .52], [1568, .68]], cancel: [[440, 0], [349, .2], [262, .4]], points: [[1175, 0], [1568, .08], [2093, .16]], mission: [[523, 0], [523, .12], [523, .24], [659, .36], [784, .52], [1047, .74]], reply: [[880, 0], [1047, .2]], info: [[740, 0]] };
+    status: [[659,0],[880,.13]], ready: [[659,0],[831,.12],[988,.24],[1319,.36]], done: [[523,0],[784,.14],[1047,.28]], cancel: [[494,0],[370,.18]], points: [[988,0],[1319,.09],[1760,.18]], mission: [[523,0],[659,.1],[784,.2],[1047,.34]], reply: [[784,0],[1047,.15]], info: [[880,0],[1175,.12]] };
 function beep(type) {
     if (isAppSoundEnabled) {
         const c = ac();
@@ -10349,11 +10350,11 @@ syncCatalogToCloudAndUI = function () {
 function attachProducts() {
     if (attachedP || !cloudDb) return; attachedP = true;
     cloudDb.collection('products_v2').onSnapshot(snap => {
-        if (snap.empty) { if (!seeded) { seeded = true; syncCatalogToCloudAndUI(); } return; }
+        if (snap.empty && snap.metadata.fromCache) return;
         if (snap.metadata.hasPendingWrites) return;
         const items = snap.docs.map(d => d.data()).sort((a, b) => (a.order || 0) - (b.order || 0));
         items.forEach(i => { delete i.updatedAt; lastSig[i.id] = sg(i); });
-        productsList = items; safeSet('cc_catalog', productsList);
+        productsList = items; safeSet('cc_catalog', productsList); safeSet('cc_cloud_catalog', productsList);
         renderCategoryChips(); renderProductsDisplay(); updateAdminHubCounters();
         if ($('adminPanel-products') && $('adminPanel-products').classList.contains('active')) renderAdminProductsPanel();
     }, err => console.warn('products sync', err));
@@ -10517,6 +10518,7 @@ function showIntro(force, preview) {
     <div class="zt" style="font-size:12.5px;color:#f5e6d0;max-width:300px;line-height:1.8;animation-delay:calc(var(--zd) + .75s)">${e(c.text || 'قهوة وحلويات تُحضّر لك بحب')}</div>
     ${c.ai === false ? '' : `<div class="zt zchip" style="animation-delay:calc(var(--zd) + 1s)"><img data-zp="1" src="${src()}" alt="">${e(P.name)} ${first ? 'ترحّب بك يا ' + first : 'جاهزة لخدمتك'}</div>`}
     <div class="zbar"><i></i></div>`;
+    if (on && c.bokeh === false) el.querySelector('.cr-steam').remove(); if (on && c.grain === false) el.querySelector('.cr-line').remove();
     document.body.appendChild(el);
     let done = false; const end = () => { if (done) return; done = true; el.classList.add('out'); setTimeout(() => { el.remove(); if (!preview) after(); }, 720); };
     el.onclick = end; setTimeout(end, D * 1000 + 500);
@@ -11636,7 +11638,7 @@ function featHtml(list) { const f = list.filter(p => p.featured); return f.lengt
 window.zSort = function (k) { SORT = k; renderProductsDisplay(); };
 window.zRecent = function (q) { $('homeMenuSearchInput').value = q; renderProductsDisplay(); };
 renderProductsDisplay = function () {
-    const w = $('mainOrganizedMenuWrapper'); if (!w) return; const inp = $('homeMenuSearchInput'), raw = (inp.value || '').trim(), toks = n(raw).split(/\s+/).filter(x => x.length >= 2);
+    const w = $('mainOrganizedMenuWrapper'); if (!w) return; if (!productsList.length) { w.innerHTML = '<div style="text-align:center;padding:40px 20px;font-size:13px;color:var(--text-muted)">جارٍ تحميل المنيو من المتجر...<br>تأكد من اتصال الإنترنت</div>'; return; } const inp = $('homeMenuSearchInput'), raw = (inp.value || '').trim(), toks = n(raw).split(/\s+/).filter(x => x.length >= 2);
     let list = productsList.filter(p => p.isAvailable !== false); if (favoritesOnlyMode) list = list.filter(p => userFavoritesList.includes(p.id));
     if (activeSelectedCategory !== 'الكل' && !favoritesOnlyMode) list = list.filter(p => p.category === activeSelectedCategory);
     const sc = {}; if (toks.length) { list = list.filter(p => (sc[p.id] = score(p, toks)) > 0); }
@@ -13036,7 +13038,7 @@ body.zr .home-search-wrap{padding-bottom:6px}
 #zrIn{position:fixed;inset:0;z-index:2147483300;background:#141516;color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;transition:opacity .5s}
 #zrIn.out{opacity:0;pointer-events:none}#zrIn.out .cr-id{transform:scale(.35) translateY(-80vh)}
 #zrIn svg{fill:none;stroke-linecap:round}#zrIn path{stroke-dasharray:1;stroke-dashoffset:1}
-.cr-line{position:absolute;left:0;bottom:18%;width:100%;height:36%;filter:drop-shadow(0 0 10px #4ade80)}.cr-line path{stroke:#86efac;stroke-width:2.5;animation:crDraw 1.4s ease-in-out forwards}
+.cr-line{position:absolute;left:0;bottom:18%;width:100%;height:36%;filter:drop-shadow(0 0 10px var(--acc,#4ade80))}.cr-line path{stroke:var(--acc,#86efac);stroke-width:2.5;animation:crDraw 1.4s ease-in-out forwards}
 .cr-mid{position:relative;width:270px;height:270px;display:flex;align-items:center;justify-content:center}
 .cr-steam{position:absolute;inset:0;width:100%;height:100%;filter:blur(2px)}.cr-steam path{stroke:rgba(235,245,238,.4);stroke-width:3;animation:crDraw 1.2s ease-out .35s forwards,crFade .8s ease 1.4s forwards}
 .cr-steam path+path{animation-delay:.5s,1.5s}
@@ -13051,12 +13053,16 @@ function intro(force) {
     if (!force && sessionStorage.getItem('cc_intro_seen')) return; sessionStorage.setItem('cc_intro_seen', '1');
     const app = safeGet('cc_app_config', {}), logo = /^(data:image|https:)/.test(app.icon || '') ? `<img src="${app.icon}" alt="">` : '';
     const el = document.createElement('div'); el.id = 'zrIn';
+    const c = safeGet('cc_app_intro', {}), on = !!c.updatedAt, col = v => /^#[0-9a-f]{6}$/i.test(v) ? v : '';
+    if (on && col(c.c2)) el.style.background = c.c2;
+    if (on && c.photo !== false && /^data:image/.test(c.bg || '')) el.style.backgroundImage = `linear-gradient(#000a,#000a),url("${c.bg}")`, el.style.backgroundSize = 'cover';
+    if (on && col(c.accent)) el.style.setProperty('--acc', c.accent);
     el.innerHTML = `<svg class="cr-line" viewBox="0 0 400 200" preserveAspectRatio="none"><path pathLength="1" d="M-20 170C110 185 190 130 260 80S360 30 420 25"/></svg>
     <div class="cr-mid"><svg class="cr-steam" viewBox="0 0 120 120"><path pathLength="1" d="M38 112C10 85 58 70 40 45S45 15 52 6"/><path pathLength="1" d="M62 114C90 88 40 68 64 42S70 14 62 4"/><path pathLength="1" d="M86 110C104 86 72 72 88 50S86 22 76 14"/></svg>
-    <div class="cr-id">${logo}<div class="cr-name">COFFEE CORNER</div><div class="cr-ar">كافيه كورنر</div></div></div>`;
+    <div class="cr-id">${logo}<div class="cr-name">COFFEE CORNER</div><div class="cr-ar">${sanitizeText((on && c.text) || 'كافيه كورنر')}</div></div></div>`;
     document.body.appendChild(el);
     let done = false; const end = () => { if (done) return; done = true; el.classList.add('out'); setTimeout(() => { el.remove(); if (!force && !safeGet('cc_tour_done', false) && window.omarOpenTour) omarOpenTour(); }, 500); };
-    el.onclick = end; setTimeout(end, calm ? 800 : 2100);
+    el.onclick = end; setTimeout(end, calm ? 800 : on ? (Number(c.dur) || 3) * 1000 : 2100);
 }
 intro();
 
@@ -13193,13 +13199,75 @@ function draw() {
     const s = on ? 'on' + (d.table || 0) : ''; if (s === sig) return; sig = s;
     box.innerHTML = !on ? '' : (d.table ? `<div class="zt-w"><button class="zt-s" onclick="ztOpen()"><span>طاولتك <span class="num-font">${String(d.table).padStart(2, '0')}</span></span><span>تغيير</span></button></div>`
         : `<div class="zt-w"><b>أهلاً بجلستك</b><small>اختار رقم طاولتك عشان نوصّل الطلب إلها</small><button class="btn-brand-solid" onclick="ztOpen()">اختيار الطاولة</button></div>`)
-        + `<div class="zt-f"><button onclick="zdCall('waiter')">🔔 طلب موظف</button><button onclick="zdCall('bill')">🧾 طلب الفاتورة</button></div>`;
+        + `<div class="zt-f"><button onclick="zdCall('waiter')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg> طلب موظف</button><button onclick="zdCall('bill')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM8 8h8M8 12h8"/></svg> طلب الفاتورة</button></div>`;
 }
 document.addEventListener('DOMContentLoaded', () => setTimeout(() => {
     const f = window.setServiceFulfillment;
     window.setServiceFulfillment = function (m) { f.apply(this, arguments); if (m === 'dinein' && $('screen-dinein').classList.contains('active')) navigateRouter('screen-home'); draw(); };
     draw(); setInterval(draw, 600);
 }, 0));
+})();
+</script>
+<script>
+/* ===== U) أوراق الخريف، الشريط الجانبي، الأصوات، الطيارة الورقية، إعدادات الانترو ===== */
+(function () {
+const $ = i => document.getElementById(i);
+let ac;
+window.playSoftFeedbackTone = function (f) {
+    if (!isAppSoundEnabled) return;
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
+        const seq = f >= 860 ? [523, 659, 784, 1047] : f >= 700 ? [659, 988] : [440];
+        seq.forEach((hz, i) => { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * .09; o.frequency.value = hz; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(seq.length > 1 ? .07 : .025, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + (seq.length > 1 ? .45 : .09)); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + .5); });
+    } catch (x) {}
+};
+const css = document.createElement('style');
+css.textContent = `.home-hero-header{position:relative}.home-hero-header>:not(.zu-leaves){position:relative;z-index:1}
+.zu-leaves{position:absolute;left:0;right:0;top:0;height:230px;overflow:hidden;pointer-events:none}.zu-leaves svg{position:absolute;top:-24px;opacity:.6;animation:zuFall linear infinite}
+@keyframes zuFall{0%{transform:translate(0,0) rotate(0)}50%{transform:translate(26px,125px) rotate(190deg)}100%{transform:translate(-10px,260px) rotate(390deg);opacity:0}}
+.drawer-hero-header{background:linear-gradient(120deg,#3b0d12,#8a1c1c,#b8741f,#3b0d12)!important;background-size:300% 300%!important;animation:zuFlow 9s ease infinite;overflow:hidden}
+body.branch-sama-theme .drawer-hero-header{background-image:linear-gradient(120deg,#0f2a1e,#2d6a4f,#a98a2f,#0f2a1e)!important}
+@keyframes zuFlow{50%{background-position:100% 50%}}
+.drawer-hero-header::after{content:"";position:absolute;top:0;bottom:0;width:45%;left:-60%;background:linear-gradient(105deg,transparent,rgba(255,255,255,.22),transparent);animation:zuShine 4s ease-in-out infinite;pointer-events:none}@keyframes zuShine{60%,100%{left:130%}}
+#drawerAvatarChar{box-shadow:0 0 0 0 rgba(240,200,120,.6);animation:zuRing 2.2s infinite}@keyframes zuRing{to{box-shadow:0 0 0 12px rgba(240,200,120,0)}}
+.drawer-item-row svg{color:#d4a94f}
+#zuFly{position:fixed;inset:0;z-index:2147483000;background:rgba(10,8,8,.82);color:#fff;font:800 16px var(--font-main);text-align:center}#zuFly p{margin-top:28vh}#zuFly svg,#zuFly i{position:fixed;left:0;top:0}#zuFly i{width:56px;height:56px;border-radius:50%;border:2px solid #e6c28a;opacity:0}`;
+document.head.appendChild(css);
+function plane(from) {
+    const tab = $('tabBtnTrack'); if (!tab) return;
+    const el = document.createElement('div'); el.id = 'zuFly';
+    el.innerHTML = '<p>طلبك بالطريق إلى الفرع</p><i></i><svg width="64" height="64" viewBox="0 0 64 64"><path d="M4 30L60 6 44 56 30 40z" fill="#fff"/><path d="M60 6L30 40l-2 18 8-12z" fill="#d9c7a8"/></svg>';
+    document.body.appendChild(el);
+    const r = tab.getBoundingClientRect(), tx = r.left + r.width / 2, ty = r.top > 0 ? r.top + 18 : innerHeight - 40, s = el.querySelector('svg'), ring = el.querySelector('i');
+    const at = (x, y, a, k) => ({ transform: `translate(${x - 32}px,${y - 32}px) rotate(${a}deg) scale(${k})` });
+    s.animate([at(from.x, from.y, 0, .6), at(innerWidth * .2, innerHeight * .45, -35, 1.3), at(innerWidth * .8, innerHeight * .2, 20, 1.1), at(tx, ty, 125, .35)], { duration: 2000, easing: 'ease-in-out', fill: 'forwards' });
+    ring.animate([{ opacity: 1, transform: `translate(${tx - 28}px,${ty - 28}px) scale(.3)` }, { opacity: 0, transform: `translate(${tx - 28}px,${ty - 28}px) scale(1.8)` }], { delay: 1900, duration: 600 });
+    setTimeout(() => el.remove(), 2550);
+}
+document.addEventListener('DOMContentLoaded', () => {
+    const head = document.querySelector('.home-hero-header');
+    if (head) head.insertAdjacentHTML('afterbegin', '<div class="zu-leaves">' + Array.from({ length: 11 }, (_, i) => `<svg width="${14 + i % 4 * 4}" height="${14 + i % 4 * 4}" viewBox="0 0 24 24" style="left:${(i * 37 + 5) % 96}%;animation-duration:${7 + i % 5}s;animation-delay:-${i * 1.3}s"><path d="M12 2C19 6 22 13 12 22 2 13 5 6 12 2z" fill="${['#d9822b', '#b8432f', '#e0ac3e'][i % 3]}"/><path d="M12 5v18" stroke="#5a2a12" fill="none"/></svg>`).join('') + '</div>');
+    const n = document.querySelector('#sidebarDrawer [onclick*="openCustomerNotificationsModal"]'); if (n) n.style.display = 'none';
+    const saved = $('drawerSavedAmountLabel');
+    if (saved) { const old = saved.parentElement; old.style.display = 'none'; old.insertAdjacentHTML('beforebegin', '<div class="drawer-stat-pill" style="cursor:pointer" onclick="navigateRouter(\'screen-order-history\');closeSidebarDrawer()"><div style="font-size:9.5px;opacity:.8">طلباتي</div><div class="num-font" style="font-size:14px;font-weight:800;color:#fde047" id="zuOrders">0</div><div style="font-size:8.5px;opacity:.7">عرض السجل وإعادة الطلب</div></div>'); }
+    setInterval(() => { const o = $('zuOrders'); if (o) o.textContent = (activeCustomer && activeCustomer.ordersCount) || 0; }, 1500);
+    const conf = window.confirmOrderAndForwardWhatsApp;
+    window.confirmOrderAndForwardWhatsApp = function () {
+        const b = document.querySelector('[onclick="confirmOrderAndForwardWhatsApp()"]'), r = b && b.getBoundingClientRect(), before = activeOrdersList[0] && activeOrdersList[0].orderId;
+        const out = conf.apply(this, arguments);
+        if (activeOrdersList[0] && activeOrdersList[0].orderId !== before) { closeOfficialInvoiceModal(); plane(r ? { x: r.left + r.width / 2, y: r.top } : { x: innerWidth / 2, y: innerHeight / 2 }); }
+        return out;
+    };
+    /* محرر الانترو داخل إعدادات الموقع */
+    setTimeout(() => {
+        const t = $('zxText'); if (!t) return; const card = t.closest('.clean-card');
+        card.querySelector('.clean-title').textContent = 'انترو الدخول';
+        card.children[1].textContent = 'النص، المدة، لون الخلفية، لون الضوء، صورة الخلفية، البخار وخط الضوء.';
+        ['zx_c1', 'zxStyle', 'zxCb_ai', 'zxCb_parallax'].forEach(id => { const x = $(id); if (x) (x.closest('label') || x).style.display = 'none'; });
+        const name = (id, v) => { const x = $(id); if (x) x.parentElement.firstChild.textContent = v; };
+        name('zx_c2', 'لون الخلفية'); name('zx_accent', 'لون الضوء');
+        [['zxCb_bokeh', 'بخار القهوة'], ['zxCb_grain', 'خط الضوء']].forEach(([id, v]) => { const x = $(id); if (x) x.parentElement.lastChild.textContent = v; });
+    }, 50);
+});
 })();
 </script>
 </body>
