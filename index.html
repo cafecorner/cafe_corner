@@ -1874,7 +1874,10 @@ html.zlock,html.zlock body{overflow:hidden!important}
 body.zlock{position:fixed!important;left:0;right:0;width:100%;top:var(--zy,0)}
 .sidebar-drawer,[id^="modal"]>.clean-card,#modalEditAccountComprehensive,#zRate>.clean-card{overscroll-behavior:contain}
 </style>
-</head>
+
+<style id="cc-desk-v3">
+#authGatekeeperOverlay .gate-brand img,#adminPinModalOverlay .admin-crest-emblem img{display:none!important}#authGatekeeperOverlay .gate-brand{height:auto!important;margin:8px auto 20px!important}#authGatekeeperOverlay #gateBrandFallback{display:block!important;font-family:inherit!important;font-size:21px!important;font-weight:800;letter-spacing:3px;color:#eee!important;font-style:normal!important}#adminPinModalOverlay .admin-crest-emblem{background:none!important;background-image:none!important;box-shadow:none!important;border:0!important}#adminPinModalOverlay .admin-crest-emblem::before,#adminPinModalOverlay .admin-crest-emblem::after{display:none!important;content:none!important}#adminPinModalOverlay .admin-crest-emblem svg{display:block!important;color:#d8b47b!important}#branchAdminOrdersSection>div:first-child,#adminPanel-orders>div:has(#ordFilterBtn_all){display:none!important}.cc-desk{direction:rtl;color:var(--text-main,#eee);font-size:14px}.cc-desk-heading,.cc-desk-top,.cc-desk-person{display:flex;justify-content:space-between;align-items:center;gap:8px}.cc-desk-heading h2{font-size:21px;margin:5px 0 12px}.cc-desk-heading small,.cc-desk-meta,.cc-desk-top small,.cc-desk-empty{color:var(--text-muted,#a1a1aa);font-size:11px}.cc-desk-connection{font-size:10px;border:1px solid var(--border-subtle,#444);border-radius:20px;padding:6px;white-space:nowrap}.cc-desk-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0 12px}.cc-desk-tabs button{display:flex;flex-direction:column;gap:4px;align-items:center;padding:10px 3px;border:1px solid var(--border-subtle,#444);border-radius:10px;background:transparent;color:inherit;font:inherit;font-size:11px}.cc-desk-tabs b{font-size:20px}.cc-desk-tabs button[aria-pressed=true]{border-color:#d8b47b;background:#d8b47b;color:#171717}.cc-desk-search{margin-bottom:14px!important}.cc-desk-board{display:grid;gap:14px}.cc-desk-lane{min-width:0}.cc-desk-lane h3{font-size:14px;display:flex;justify-content:space-between;padding:9px 2px;border-bottom:1px solid var(--border-subtle,#444);margin:0 0 9px}.cc-desk-lane h3 span{color:#b99b68}.cc-desk-ticket{border:1px solid var(--border-subtle,#444);border-radius:14px;padding:13px;margin-bottom:10px;background:var(--bg-card,#222);overflow-wrap:anywhere}.cc-desk-ticket[data-stage=pending]{border-inline-start:3px solid #e7ad56}.cc-desk-ticket[data-stage=preparing]{border-inline-start:3px solid #7199db}.cc-desk-ticket[data-stage=ready]{border-inline-start:3px solid #43ae86}.cc-desk-status{font-size:11px;font-weight:800;color:#d8b47b}.cc-desk-id{text-align:right;font-size:12px;opacity:.7;margin:8px 0}.cc-desk-person strong{font-size:15px}.cc-desk-meta{line-height:1.8;margin:5px 0}.cc-desk-items{border-block:1px solid var(--border-subtle,#444);margin:10px 0;padding:5px 0}.cc-desk-items>div{display:flex;gap:10px;padding:7px 0}.cc-desk-items b{color:#d8b47b;min-width:25px}.cc-desk-items small{display:block;font-size:11px;opacity:.7}.cc-desk-ticket details{font-size:12px;margin:8px 0}.cc-desk-ticket summary{cursor:pointer}.cc-desk-progress{display:flex;gap:4px;margin:12px 0}.cc-desk-progress i{height:3px;flex:1;background:#7775;border-radius:3px}.cc-desk-progress i.filled{background:#d8b47b}.cc-desk-actions{display:flex;gap:7px}.cc-desk-primary,.cc-desk-reject,.cc-desk-link{font:inherit;font-weight:700;border-radius:9px;padding:11px 8px;cursor:pointer}.cc-desk-primary{flex:1;background:#d8b47b;color:#191919;border:0;display:flex;justify-content:space-between}.cc-desk-reject,.cc-desk-link{background:transparent;color:inherit;border:1px solid var(--border-subtle,#444)}.cc-desk-reject{color:#ef8585}.cc-desk-primary:disabled,.cc-desk-reject:disabled{opacity:.5}.cc-desk-empty{padding:14px;text-align:center;border:1px dashed var(--border-subtle,#444);border-radius:10px}@media(min-width:950px){.cc-desk-board{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}.cc-desk-tabs{grid-template-columns:repeat(6,minmax(0,1fr))}}
+</style></head>
 <body>
 
 <!-- عنصر التنبيهات المطور -->
@@ -1892,7 +1895,7 @@ body.zlock{position:fixed!important;left:0;right:0;width:100%;top:var(--zy,0)}
       <button type="button" class="gate-language" onclick="openLanguageSheet()"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span id="gateLanguageLabel">العربية</span><svg class="gate-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
       <button type="button" class="gate-back" id="gateBackBtn" aria-label="تصفح المنيو"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
     </header>
-    <div class="gate-brand"><img id="gateBrandLogo" alt="Corner Café" hidden><div id="gateBrandFallback" class="gate-wordmark" dir="ltr">Corner<span>café</span></div></div>
+    <div class="gate-brand"><img id="gateBrandLogo" alt="Corner Café" hidden><div id="gateBrandFallback" class="gate-wordmark" dir="ltr">CAFE CORNER</div></div>
     <div class="gate-emblem" aria-hidden="true"><span class="gate-emblem-login"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2"/></svg></span><span class="gate-emblem-register"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3.5"/><path d="M2 21v-2a7 7 0 0 1 13.5-2.5M19 10v8m-4-4h8"/></svg></span></div>
     <h2 id="gateHeading">تسجيل الدخول</h2>
     <p id="gateSubtitle">تابع طلباتك واستفد من مكافآتك</p>
@@ -4206,14 +4209,7 @@ const I18N_DICTIONARY = {
     }
 };
 
-const DEFAULT_ADDONS = [
-    { id: "ad_cream", name: "قشطة بلدية طازجة", price: 0.50 },
-    { id: "ad_nuts", name: "مكسرات مشكلة محمصة", price: 0.50 },
-    { id: "ad_honey", name: "عسل سدر طبيعي", price: 0.50 },
-    { id: "ad_fruits", name: "قطع فراولة وموز طازجة", price: 0.50 },
-    { id: "ad_icecream", name: "سكوب آيس كريم فانيلا", price: 0.75 },
-    { id: "ad_whipped", name: "كريمة مخفوقة", price: 0.50 }
-];
+const DEFAULT_ADDONS = [];
 
 const COMPREHENSIVE_CATALOG = [
     { id: "wf_1", name: "وافل بلجيكي مقرمش", category: "وافل", price: 2.00, desc: "وافل بلجيكي أصلي مقرمش يُقدم مع النكهة والصوص المفضل لديك", img: "https://images.unsplash.com/photo-1562376552-0d160a2f238d?w=400&q=80", isAvailable: true, allowFlavors: true, maxFlavors: 3, allowedAddons: ["ad_cream", "ad_nuts", "ad_honey", "ad_fruits", "ad_icecream"] },
@@ -4241,16 +4237,7 @@ const COMPREHENSIVE_CATALOG = [
     { id: "cp_2", name: "10 كبسولات كلاسيك", category: "كبسولات", price: 5.00, desc: "كبسولات إسبريسو كلاسيك - قهوة أرابيكا 100% متوازنة التحميص", img: "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=400&q=80", isAvailable: true, allowFlavors: false, maxFlavors: 1, allowedAddons: [] }
 ];
 
-const DEFAULT_FLAVORS = [
-    { id: "fl_1", name: "نوتيلا بلجيكية أصلية", price: 0.00, categories: ["وافل", "كريب", "بان كيك", "كنافة"] },
-    { id: "fl_2", name: "لوتس بلجيكي كرانشي", price: 0.50, categories: ["وافل", "كريب", "بان كيك", "كنافة"] },
-    { id: "fl_3", name: "بستاشيو إيطالي فاخر", price: 0.75, categories: ["وافل", "كريب", "بان كيك", "كنافة"] },
-    { id: "fl_4", name: "كيندر بوينو كريمي", price: 0.50, categories: ["وافل", "كريب", "بان كيك", "كنافة"] },
-    { id: "fl_5", name: "شوكولاتة بيضاء بلجيكية", price: 0.50, categories: ["وافل", "كريب", "بان كيك", "كنافة"] },
-    { id: "fl_6", name: "قطر ملكي مع فستق حلبي", price: 0.00, categories: ["كنافة"] },
-    { id: "fl_7", name: "سيروب فانيلا فرنسية", price: 0.25, categories: ["بارد", "ساخن"] },
-    { id: "fl_8", name: "سيروب كراميل مملح", price: 0.25, categories: ["بارد", "ساخن"] }
-];
+const DEFAULT_FLAVORS = [];
 
 const DEFAULT_REWARDS = [
     { id: "rw1", name: "وافل بلجيكي مقرمش (مكافأة مجانية)", points: 50, img: "https://images.unsplash.com/photo-1562376552-0d160a2f238d?w=400&q=80", isStoreItem: true },
@@ -8390,7 +8377,7 @@ window.deleteAdminProduct = function(prodId) {
     productsList = productsList.filter(p => p.id !== prodId);
     syncCatalogToCloudAndUI();
     renderAdminProductsPanel();
-    showModernToast("تم حذف الصنف نهائياً وتحديث السحابة", "info");
+    showModernToast("تم حذف الصنف", "info");
 };
 
 function syncCatalogToCloudAndUI() {
@@ -9245,7 +9232,7 @@ function attachCloudRealtimeListeners() {
         if (doc.exists && Array.isArray(doc.data().items)) {
             const remoteStamp = doc.data().updatedAt || 0;
             const localStamp = getLocalModificationStamp('flavors_catalog');
-            if (localStamp > remoteStamp) return;
+            
             systemFlavors = doc.data().items;
             safeSet('cc_flavors_catalog', systemFlavors);
             updateAdminHubCounters();
@@ -9257,7 +9244,7 @@ function attachCloudRealtimeListeners() {
         if (doc.exists && Array.isArray(doc.data().items)) {
             const remoteStamp = doc.data().updatedAt || 0;
             const localStamp = getLocalModificationStamp('addons_catalog');
-            if (localStamp > remoteStamp) return;
+            
             systemAddons = doc.data().items;
             safeSet('cc_addons_catalog', systemAddons);
             updateAdminHubCounters();
@@ -9269,7 +9256,7 @@ function attachCloudRealtimeListeners() {
         if (doc.exists && Array.isArray(doc.data().list)) {
             const remoteStamp = doc.data().updatedAt || 0;
             const localStamp = getLocalModificationStamp('payment_methods');
-            if (localStamp > remoteStamp) return;
+            
             systemPaymentMethods = doc.data().list;
             safeSet('cc_payment_methods', systemPaymentMethods);
             renderCartPaymentMethods();
@@ -9280,7 +9267,7 @@ function attachCloudRealtimeListeners() {
         if (doc.exists && Array.isArray(doc.data().list)) {
             const remoteStamp = doc.data().updatedAt || 0;
             const localStamp = getLocalModificationStamp('branches');
-            if (localStamp > remoteStamp) return;
+            
             branchesContacts = doc.data().list.map((b, i) => normalizeBranchZones(b, i));
             safeSet('cc_branches_config', branchesContacts);
             applyBranchColorTheme(currentBranchIndex);
@@ -9296,7 +9283,7 @@ function attachCloudRealtimeListeners() {
         if (doc.exists && Array.isArray(doc.data().list)) {
             const remoteStamp = doc.data().updatedAt || 0;
             const localStamp = getLocalModificationStamp('missions');
-            if (localStamp > remoteStamp) return;
+            
             systemMissions = doc.data().list;
             safeSet('cc_missions_list', systemMissions);
             if (document.getElementById('screen-loyalty-tiers')?.classList.contains('active')) renderLoyaltyTiersScreen();
@@ -9360,7 +9347,7 @@ function attachCloudRealtimeListeners() {
         if (doc.exists) {
             const remoteStamp = doc.data().updatedAt || 0;
             const localStamp = getLocalModificationStamp('loyalty_rules');
-            if (localStamp > remoteStamp) return;
+            
             loyaltyRules = doc.data();
             if (!loyaltyRules.profileCompletionBonus) loyaltyRules.profileCompletionBonus = 150;
             safeSet('cc_loyalty_rules', loyaltyRules);
@@ -9372,7 +9359,7 @@ function attachCloudRealtimeListeners() {
         if (doc.exists && Array.isArray(doc.data().items)) {
             const remoteStamp = doc.data().updatedAt || 0;
             const localStamp = getLocalModificationStamp('rewards_catalog');
-            if (localStamp > remoteStamp) return;
+            
             rewardsCatalog = doc.data().items;
             safeSet('cc_rewards_catalog', rewardsCatalog);
             renderRewardsDisplay();
@@ -9383,7 +9370,7 @@ function attachCloudRealtimeListeners() {
         if (doc.exists && doc.data().data) {
             const remoteStamp = doc.data().updatedAt || 0;
             const localStamp = getLocalModificationStamp('coupons');
-            if (localStamp > remoteStamp) return;
+            
             systemCoupons = doc.data().data;
             safeSet('cc_coupons', systemCoupons);
         }
@@ -9954,7 +9941,7 @@ function published(label, t0) {
     setTimeout(() => { if (!done) showModernToast('بانتظار الاتصال... سيُنشر ' + label + ' تلقائياً عند عودته', 'info'); }, 8000);
 }
 window.omarPublished = published;
-['saveAdminProductForm', 'duplicateAdminProduct', 'toggleAdminProductAvailability', 'deleteAdminProduct', 'saveAdminFlavorItem', 'deleteAdminFlavorItem',
+['saveAdminFlavorItem', 'deleteAdminFlavorItem',
  'saveAdminAddonItem', 'deleteAdminAddonItem', 'saveAdminDeliveryZone', 'toggleAdminDeliveryZone', 'deleteAdminDeliveryZone', 'saveAdminBranchesSettings',
  'saveAdminPaymentMethod', 'deleteAdminPaymentMethod', 'saveAdminNewMission', 'deleteAdminMission', 'saveAdminLoyaltyRules', 'saveAdminCoupon', 'deleteCouponAdmin', 'deleteRewardAdmin'].forEach(n => {
     const f = window[n]; if (typeof f !== 'function') return;
@@ -10305,29 +10292,55 @@ window.omarWipeAccounts = async function () {
 };
 
 /* ---------- مزامنة المنتجات: مستند لكل صنف (بدون حد 1MB وبسرعة) ---------- */
-const sg = o => JSON.stringify(o, Object.keys(o).sort());
-const lastSig = {}; let seeded = false, attachedP = false;
-syncCatalogToCloudAndUI = function () {
-    stampLocalModification('catalog'); safeSet('cc_catalog', productsList);
+const remote = new Map();
+let ready = false, attachedP = false, serverList = [];
+const body = p => { const { order, updatedAt, ...r } = p; return JSON.stringify(r, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce((o, x) => (o[x] = v[x], o), {}) : v); };
+function paint() {
     renderCategoryChips(); renderProductsDisplay(); updateAdminHubCounters();
-    if (!cloudDb) return;
-    const t0 = Date.now(), b = cloudDb.batch(), ids = new Set(); let n = 0;
-    productsList.forEach((p, i) => { ids.add(String(p.id)); const d = { ...p, order: i }; if (lastSig[p.id] !== sg(d)) { b.set(cloudDb.collection('products_v2').doc(String(p.id)), { ...d, updatedAt: Date.now() }); lastSig[p.id] = sg(d); n++; } });
-    Object.keys(lastSig).forEach(id => { if (!ids.has(id)) { b.delete(cloudDb.collection('products_v2').doc(id)); delete lastSig[id]; n++; } });
-    if (!n) return;
-    b.commit().then(() => omarPublished('الأصناف والصور', t0)).catch(err => { Object.keys(lastSig).forEach(k => delete lastSig[k]); showModernToast('فشل النشر: ' + (err.code || err.message) + ' — راجع قواعد Firestore', 'danger'); });
+    if ($('adminPanel-products') && $('adminPanel-products').classList.contains('active')) renderAdminProductsPanel();
+}
+syncCatalogToCloudAndUI = function () {
+    if (!cloudDb || !ready) {
+        productsList = serverList.map(p => ({ ...p })); setTimeout(paint, 0);
+        return showModernToast('لسا ما اتصلنا بالسحابة، التعديل ما انحفظ. جرّب بعد ثواني', 'danger');
+    }
+    let next = null;
+    for (let i = productsList.length - 1; i >= 0; i--) {
+        let o = productsList[i].order;
+        if (typeof o !== 'number' || (next !== null && o >= next)) o = next === null ? 0 : next - 1;
+        productsList[i] = { ...productsList[i], order: o }; next = o;
+    }
+    const col = cloudDb.collection('products_v2'), ids = new Set(), jobs = [];
+    let tooBig = null;
+    productsList.forEach(p => {
+        const id = String(p.id), old = remote.get(id); ids.add(id);
+        if (!old || body(old) !== body(p)) {
+            if (new Blob([JSON.stringify(p)]).size > 950000) { tooBig = p.name; return; }
+            jobs.push(() => col.doc(id).set({ ...p, updatedAt: Date.now() }));
+        } else if (old.order !== p.order) jobs.push(() => col.doc(id).update({ order: p.order }));
+    });
+    if (tooBig) { productsList = serverList.map(p => ({ ...p })); setTimeout(paint, 0); return showModernToast('صورة "' + tooBig + '" كبيرة جداً، صغّرها وجرّب', 'danger'); }
+    remote.forEach((v, id) => { if (!ids.has(id)) jobs.push(() => col.doc(id).delete()); });
+    paint();
+    if (!jobs.length) return;
+    const slow = setTimeout(() => showModernToast('النشر لسا جاري... لا تسكّر الصفحة', 'info'), 8000);
+    Promise.all(jobs.map(j => j()))
+        .then(() => showModernToast('تم النشر لكل الأجهزة', 'success'))
+        .catch(err => showModernToast('فشل النشر: ' + (err.code || err.message), 'danger'))
+        .finally(() => clearTimeout(slow));
 };
 function attachProducts() {
     if (attachedP || !cloudDb) return; attachedP = true;
-    cloudDb.collection('products_v2').onSnapshot(snap => {
-        if (snap.empty && snap.metadata.fromCache) return;
-        if (snap.metadata.hasPendingWrites) return;
-        const items = snap.docs.map(d => d.data()).sort((a, b) => (a.order || 0) - (b.order || 0));
-        Object.keys(lastSig).forEach(id=>{if(!items.some(i=>String(i.id)===id))delete lastSig[id];}); items.forEach(i => { delete i.updatedAt; lastSig[i.id] = sg(i); });
-        productsList = items; safeSet('cc_catalog', productsList); safeSet('cc_cloud_catalog', productsList);
-        renderCategoryChips(); renderProductsDisplay(); updateAdminHubCounters();
-        if ($('adminPanel-products') && $('adminPanel-products').classList.contains('active')) renderAdminProductsPanel();
-    }, err => console.warn('products sync', err));
+    cloudDb.collection('products_v2').onSnapshot({ includeMetadataChanges: true }, snap => {
+        if (!ready && snap.metadata.fromCache) return;
+        ready = true;
+        const items = snap.docs.map(d => { const x = d.data(); delete x.updatedAt; return x; }).sort((a, b) => (a.order || 0) - (b.order || 0));
+        remote.clear(); items.forEach(i => remote.set(String(i.id), i));
+        serverList = items; productsList = items.map(p => ({ ...p }));
+        safeSet('cc_catalog', productsList); safeSet('cc_cloud_catalog', productsList);
+        paint();
+    }, err => { attachedP = false; ready = false; showModernToast('انقطعت مزامنة الأصناف: ' + (err.code || err.message), 'danger'); setTimeout(attachProducts, 5000); });
+
     cloudDb.collection('settings').doc('app_intro').onSnapshot(s => { if (s.exists) { introCfg = s.data(); safeSet('cc_app_intro', introCfg); } }, () => {});
     cloudDb.collection('settings').doc('accounts_reset').onSnapshot(s => { if (s.exists && activeCustomer && (activeCustomer.createdAt || 0) < (s.data().at || 0)) { triggerAccountSignOut(); } }, () => {});
 }
@@ -10370,6 +10383,8 @@ document.addEventListener('DOMContentLoaded', () => {
         $('omIntroBgFile').onchange = async ev => { const d = await compressUploadedImage(ev.target.files[0], 900, 0.6); if (d) { introPending = { ...(introPending || introCfg), bg: d }; fillIntroForm(); } };
         const _o = window.openAdminSubPanel; window.openAdminSubPanel = function (k) { _o(k); if (k === 'appSettings') fillIntroForm(); };
     }
+    const save = window.saveAdminProductForm;
+    window.saveAdminProductForm = function (...a) { if (!ready) return showModernToast('لحظة، لسا عم نتصل بالسحابة. اكبس حفظ كمان مرة', 'info'); return save.apply(this, a); };
     const t = setInterval(() => { if (cloudDb) { clearInterval(t); attachProducts(); } }, 600);
 });
 
@@ -13143,7 +13158,7 @@ const net = document.createElement('div'); net.id = 'ztNet'; net.onclick = () =>
 const report = (where, x) => { net.textContent = 'مشكلة اتصال: ' + where + ' — ' + ((x && (x.code || x.message)) || x); net.style.display = 'block'; };
 const F = window.firebase && firebase.firestore;
 if (F) {
-    [F.Query, F.DocumentReference].forEach(C => { if (!C) return; const o = C.prototype.onSnapshot; C.prototype.onSnapshot = function (next, err) { const w = this.id || this.path || 'قراءة'; return o.call(this, next, x => { report(w, x); if (err) err(x); }); }; });
+    [F.Query, F.DocumentReference].forEach(C => { if (!C) return; const o = C.prototype.onSnapshot; C.prototype.onSnapshot = function (next, err, ...more) { if (typeof next !== 'function') return o.call(this, next, err, ...more); const w = this.id || this.path || 'قراءة'; return o.call(this, next, x => { report(w, x); if (err) err(x); }); }; });
     const set = F.DocumentReference && F.DocumentReference.prototype.set;
     if (set) F.DocumentReference.prototype.set = function () { const p = set.apply(this, arguments), w = 'حفظ ' + this.path.split('/')[0]; p.catch(x => report(w, x)); return p; };
 }
@@ -13448,7 +13463,13 @@ html body #adminPinModalOverlay{background:#151517!important}html body #adminPin
 const labels={pending:'بانتظار قبول الفرع',preparing:'قيد التحضير',ready:'جاهز',completed:'مكتمل',cancelled:'ملغي'};const mode=o=>o.mode==='dinein'?'الصالة · طاولة '+(o.table??'—'):o.mode==='pickup'?'استلام من الفرع':'توصيل';const next={pending:'preparing',preparing:'ready',ready:'completed'}, action={pending:'قبول وبدء التحضير',preparing:'تحديد كجاهز',ready:'تأكيد التسليم'};
 function tracking(){const c=$('liveOrderTrackingMainContent');if(!c)return;const mine=activeCustomer?activeOrdersList.filter(o=>o.customerPhone===activeCustomer.phone):[];const o=mine.find(x=>!['completed','cancelled'].includes(x.status))||mine.find(x=>x.status==='cancelled');if(!o){c.innerHTML='<div class="cc-ops-card"><h3>لا يوجد طلب للتتبع</h3><p class="cc-ops-muted">'+(activeCustomer?'اطلب من المنيو وتابع طلبك هنا.':'سجّل الدخول لمتابعة طلباتك.')+'</p><button class="btn-brand-solid" onclick="navigateRouter(\'screen-home\')">العودة للمنيو</button></div>';return;}const stages=['pending','preparing','ready','completed'], n=stages.indexOf(o.status), ready=o.mode==='dinein'?'جاهز للتقديم على الطاولة':o.mode==='pickup'?'جاهز للاستلام':'جاهز / بالطريق';c.innerHTML=`<section class="cc-ops-card"><div class="cc-ops-row"><small>طلب #${esc(o.orderId)}</small><span class="cc-ops-muted">${esc(mode(o))}</span></div><h2 style="margin:12px 0">${esc(o.status==='ready'?ready:labels[o.status]||o.status)}</h2><div class="cc-ops-muted">${esc(o.branchName)} · ${esc(o.date)} ${esc(o.time)}</div></section>${o.status==='cancelled'?'<section class="cc-ops-card">تم إلغاء الطلب. يمكنك التواصل مع الفرع.</section>':`<section class="cc-ops-card">${['تم إرسال الطلب','قيد التحضير',ready,'تم التسليم'].map((t,i)=>`<div class="cc-ops-stage ${i<n?'done':i===n?'current':''}"><span class="cc-ops-dot">${i<n?'✓':i+1}</span><div>${t}${i===n?'<div class="cc-ops-muted">المرحلة الحالية</div>':''}</div></div>`).join('')}</section>`}<section class="cc-ops-card"><h3>تفاصيل الطلب</h3>${(o.items||[]).map(i=>`<div class="cc-ops-row" style="padding:8px 0"><span>${esc(i.name)}</span><span>× ${fmt(i.qty)}</span></div>`).join('')}<hr><div class="cc-ops-row"><strong>الإجمالي</strong><strong>${money(o.total)}</strong></div><div class="cc-ops-actions"><button class="btn-brand-outline" id="ccTrackInvoice">الفاتورة</button><button class="btn-brand-solid" onclick="navigateRouter('screen-home')">المنيو</button></div></section>`;$('ccTrackInvoice').onclick=()=>openOfficialInvoiceModal(o.orderId);if(o.status==='ready'){const b=document.createElement('button');b.className='btn-brand-solid';b.textContent='تأكيد استلام الطلب';b.onclick=()=>window.zReceived(String(o.orderId).replace(/[^\w-]/g,''));c.append(b);}}
 window.renderLiveOrderTrackingScreen=tracking;
-function orders(c,rows,branch){if(!c)return;const q=c.dataset.query||'';const sorted=rows.slice().sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1));const shown=sorted.filter(o=>[o.orderId,o.customerName,o.customerPhone,o.branchName].some(v=>String(v||'').includes(q)));c.innerHTML=`<div class="cc-ops-summary">${['pending','preparing','ready'].map(k=>`<div><strong>${rows.filter(o=>o.status===k).length}</strong><small>${labels[k]}</small></div>`).join('')}</div><input class="ios-input-field cc-ops-search" placeholder="بحث بالاسم أو رقم الطلب" value="${esc(q)}"><div class="cc-ops-list">${shown.map(o=>`<article class="cc-ops-card"><div class="cc-ops-row"><strong>#${esc(o.orderId)}</strong><span class="cc-ops-muted">${esc(labels[o.status]||o.status)}</span></div><div class="cc-ops-row" style="margin-top:8px"><strong>${esc(o.customerName)}</strong><span>${money(o.total)}</span></div><div class="cc-ops-muted">${esc(o.branchName)} · ${esc(mode(o))} · ${esc(o.paymentMethod)}<br>${esc(o.date)} ${esc(o.time)} · ${esc(o.customerPhone)}</div><details style="margin-top:10px"><summary>تفاصيل الأصناف (${(o.items||[]).length})</summary>${(o.items||[]).map(i=>`<p style="margin:8px 0">${fmt(i.qty)} × ${esc(i.name)} <small>${esc([i.flavor,i.size,Array.isArray(i.addons)?i.addons.map(a=>typeof a==='string'?a:a.name).join('، '):'',i.notes,i.isRedeemedReward?'مكافأة مجانية':''].filter(Boolean).join(' · '))}</small></p>`).join('')}<p class="cc-ops-muted">${esc(o.town)} ${esc(o.addressNotes)}</p></details><div class="cc-ops-actions">${next[o.status]?`<button class="btn-brand-solid" data-order="${esc(o.orderId)}" data-status="${next[o.status]}">${action[o.status]}</button>`:''}<button class="btn-brand-outline" data-order="${esc(o.orderId)}" data-status="invoice">الفاتورة</button>${next[o.status]?`<button class="btn-brand-outline" data-order="${esc(o.orderId)}" data-status="cancelled">إلغاء</button>`:''}</div></article>`).join('')||'<div class="cc-ops-card">لا توجد طلبات مطابقة</div>'}</div>`;const input=c.querySelector('input');input.oninput=()=>{c.dataset.query=input.value;const pos=input.selectionStart;orders(c,rows,branch);const i=c.querySelector('input');i.focus();i.setSelectionRange(pos,pos)};c.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{const st=b.dataset.status,id=b.dataset.order;if(st==='invoice')return openOfficialInvoiceModal(id);if(st==='cancelled'&&!confirm('تأكيد إلغاء الطلب؟'))return;return branch?updateBranchIsolatedOrderStatus(id,st):updateAdminOrderStatus(id,st)});}
+const busy=new Set(), openCards=new Set();
+const stageNames={pending:'جديدة',preparing:'قيد التحضير',ready:'جاهزة للتسليم',completed:'مكتملة',cancelled:'ملغاة'};
+const stages=['pending','preparing','ready','completed','cancelled'];
+function orders(c,rows,branch){if(!c)return;const q=c.dataset.query||'', filter=branch?branchAdminOrderFilter:adminOrderStatusFilter;const all=activeOrdersList.filter(o=>branch?Number(o.branchId)===Number(activeBranchAdminSession.branchId):adminOrderBranchFilter==='all'||Number(o.branchId)===Number(adminOrderBranchFilter));const shown=rows.filter(o=>[o.orderId,o.customerName,o.customerPhone,o.branchName].some(v=>String(v||'').toLowerCase().includes(q.toLowerCase())));const old=c.querySelector('.cc-desk-search'), focused=document.activeElement===old, pos=old?.selectionStart;
+const card=o=>{const id=String(o.orderId), items=Array.isArray(o.items)?o.items:[], waiting=busy.has(id), n=stages.indexOf(o.status), title=o.status==='ready'?(o.mode==='delivery'?'تأكيد التسليم':o.mode==='dinein'?'تم التقديم':'تم الاستلام'):action[o.status];return `<article class="cc-desk-ticket" data-stage="${esc(o.status)}"><div class="cc-desk-top"><span class="cc-desk-status">${esc(stageNames[o.status]||o.status)}</span><small>${esc(o.time||'')} · ${esc(o.date||'')}</small></div><div class="cc-desk-id" dir="ltr">#${esc(id)}</div><div class="cc-desk-person"><strong>${esc(o.customerName||'عميل')}</strong><strong>${money(o.total)}</strong></div><div class="cc-desk-meta">${esc(mode(o))} · ${esc(o.branchName||'')}<br>${esc(o.paymentMethod||'')} · ${fmt(items.reduce((a,i)=>a+(Number(i.qty)||0),0))} قطعة</div><div class="cc-desk-items">${items.map(i=>`<div><b>${fmt(i.qty)}×</b><span>${esc(i.name)}<small>${esc([i.flavor,i.size,Array.isArray(i.addons)?i.addons.map(a=>typeof a==='string'?a:a.name).join('، '):'',i.notes,i.isRedeemedReward?'مكافأة مجانية':''].filter(Boolean).join(' · '))}</small></span></div>`).join('')}</div><details data-detail="${esc(id)}" ${openCards.has(id)?'open':''}><summary>بيانات العميل والتوصيل</summary><p dir="auto">${esc(o.customerPhone||'')}</p><p>${esc(o.town||'')} ${esc(o.addressNotes||'')}</p><button type="button" class="cc-desk-link" data-id="${esc(id)}" data-act="invoice">عرض الفاتورة</button></details>${next[o.status]?`<div class="cc-desk-progress" aria-label="مرحلة الطلب">${[0,1,2,3].map(i=>`<i class="${i<=n?'filled':''}"></i>`).join('')}</div><div class="cc-desk-actions"><button type="button" class="cc-desk-primary" data-id="${esc(id)}" data-act="${next[o.status]}" ${waiting?'disabled':''}>${waiting?'جاري الحفظ…':esc(title)} <span>←</span></button><button type="button" class="cc-desk-reject" data-id="${esc(id)}" data-act="cancelled" ${waiting?'disabled':''}>${o.status==='pending'?'رفض':'إلغاء'}</button></div>`:`<button type="button" class="cc-desk-link" data-id="${esc(id)}" data-act="invoice">عرض الفاتورة</button>`}</article>`};
+c.innerHTML=`<section class="cc-desk"><div class="cc-desk-heading"><div><small>CAFE CORNER / OPERATIONS</small><h2>مركز الطلبات</h2></div><span class="cc-desk-connection">${navigator.onLine&&cloudDb?'متاح للمزامنة':'غير متصل'}</span></div><div class="cc-desk-tabs">${['all',...stages].map(k=>`<button type="button" data-filter="${k}" aria-pressed="${filter===k}"><b>${all.filter(o=>k==='all'||o.status===k).length}</b><span>${k==='all'?'الكل':stageNames[k]}</span></button>`).join('')}</div><input class="ios-input-field cc-desk-search" aria-label="بحث الطلبات" placeholder="ابحث برقم الطلب أو اسم العميل" value="${esc(q)}"><div class="cc-desk-board">${stages.filter(k=>filter==='all'||filter===k).map(k=>{const list=shown.filter(o=>o.status===k).sort((a,b)=>k==='pending'||k==='preparing'?(a.createdAt||0)-(b.createdAt||0):(b.createdAt||0)-(a.createdAt||0));return `<section class="cc-desk-lane" data-stage="${k}"><h3>${stageNames[k]} <span>${list.length}</span></h3>${list.map(card).join('')||'<p class="cc-desk-empty">لا توجد طلبات</p>'}</section>`}).join('')}</div></section>`;
+const input=c.querySelector('.cc-desk-search');input.oninput=()=>{c.dataset.query=input.value;orders(c,rows,branch)};if(focused){input.focus();input.setSelectionRange(pos,pos)};c.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>branch?setBranchOrderFilter(b.dataset.filter):setAdminOrderFilter(b.dataset.filter));c.querySelectorAll('details[data-detail]').forEach(d=>d.ontoggle=()=>{if(d.open)openCards.add(d.dataset.detail);else openCards.delete(d.dataset.detail)});c.querySelectorAll('[data-act]').forEach(b=>b.onclick=async()=>{const id=b.dataset.id, st=b.dataset.act;if(st==='invoice')return openOfficialInvoiceModal(id);const o=activeOrdersList.find(x=>String(x.orderId)===id);if(!o||!next[o.status]||(st!==next[o.status]&&st!=='cancelled')||busy.has(id))return;if(st==='cancelled'&&!confirm('تأكيد '+(o.status==='pending'?'رفض':'إلغاء')+' الطلب '+id+'؟'))return;if(!navigator.onLine||!cloudDb)return showModernToast('الاتصال مطلوب لتحديث الطلب','danger');if(branch?(!activeBranchAdminSession||!isBranchAdminAuthorized(activeBranchAdminSession.branchId)):!isMasterAdminAuthorized())return showModernToast('غير مصرّح','danger');const prev=o.status;busy.add(id);const refresh=()=>branch?renderBranchAdminDashboard():renderAdminOrdersPanel();refresh();try{const ref=cloudDb.collection('orders').doc(id);await cloudDb.runTransaction(async tx=>{const snap=await tx.get(ref);if(!snap.exists||snap.data().status!==prev||Number(snap.data().branchId)!==Number(o.branchId))throw Error('changed');tx.update(ref,{status:st,statusChangedAt:Date.now()});});const live=activeOrdersList.find(x=>String(x.orderId)===id);if(live){live.status=st;live.statusChangedAt=Date.now();safeSet('cc_orders',activeOrdersList);recordOrderIntoPermanentSalesLedger(live);if(st==='cancelled'&&!live.cancelSettled&&typeof window.omarSettleCancel==='function')window.omarSettleCancel(live);}updateHomeLiveTrackerBanner();showModernToast('تم تحديث حالة الطلب','success');}catch(e){showModernToast('تعذر تأكيد التحديث أو تغيرت حالة الطلب. تحقق من الاتصال.','danger');}finally{busy.delete(id);refresh();}});}
 const ra=window.renderAdminOrdersPanel;window.renderAdminOrdersPanel=function(){if(!isMasterAdminAuthorized())return ra.apply(this,arguments);ra.apply(this,arguments);orders($('admLiveOrdersAuditList'),activeOrdersList.filter(o=>(adminOrderBranchFilter==='all'||Number(o.branchId)===Number(adminOrderBranchFilter))&&(adminOrderStatusFilter==='all'||o.status===adminOrderStatusFilter)),false)};
 const rb=window.renderBranchAdminDashboard;window.renderBranchAdminDashboard=function(){rb.apply(this,arguments);if(!activeBranchAdminSession||!isBranchAdminAuthorized(activeBranchAdminSession.branchId))return;orders($('branchPortalOrdersList'),activeOrdersList.filter(o=>Number(o.branchId)===Number(activeBranchAdminSession.branchId)&&(branchAdminOrderFilter==='all'||o.status===branchAdminOrderFilter)),true)};
 let season=safeGet('cc_season_effect','autumn'), original='', listening=false;const allowed=['autumn','snow','rain','off'];function paint(){const el=document.querySelector('.zu-leaves');if(!el)return;if(!original&&el.querySelector('svg'))original=el.innerHTML;el.innerHTML=season==='autumn'?original:season==='off'?'':Array.from({length:season==='snow'?18:25},(_,i)=>`<i class="cc-season-particle ${season}" style="left:${i*37%97}%;height:${season==='snow'?4+i%5:14+i%12}px;${season==='snow'?'width:'+(4+i%5)+'px;':''}animation-duration:${season==='snow'?6+i%5:0.8+i%4*.2}s;animation-delay:-${i*.43}s"></i>`).join('');if($('ccSeasonSelect'))$('ccSeasonSelect').value=season;}
