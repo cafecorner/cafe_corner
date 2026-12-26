@@ -9476,8 +9476,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (firebase.auth) await firebase.auth().signInAnonymously().catch(() => {});
             cloudDb = firebase.firestore();
             try { cloudDb.settings({ experimentalAutoDetectLongPolling: true, merge: true }); cloudDb.enablePersistence({ synchronizeTabs: true }).catch(() => {}); } catch (e) {}
-            await seedInitialCloudDefaultsIfEmpty();
             attachCloudRealtimeListeners();
+            seedInitialCloudDefaultsIfEmpty();
         }
     } catch (e) {
         console.warn("Cloud init error:", e);
@@ -13007,18 +13007,6 @@ const $ = i => document.getElementById(i), PR = document.documentElement.getAttr
 if (PR) return;
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
-/* مزامنة أخف: الزبون ينزّل بياناته فقط، والموظف ينزّل الكل */
-const CR = window.firebase && firebase.firestore && firebase.firestore.CollectionReference.prototype;
-if (CR) { const orig = CR.onSnapshot; CR.onSnapshot = function (next, err) {
-    const id = this.id, ref = this; if (!['users', 'sales_ledger', 'daily_closings'].includes(id)) return orig.apply(this, arguments);
-    let key = null, un = null;
-    const tick = () => { const staff = !!activeSecuritySession, ph = (activeCustomer && activeCustomer.phone) || '', k = staff ? 'staff' : ph; if (k === key) return; key = k; if (un) un(); un = null;
-        if (staff) un = orig.call(ref, next, err);
-        else if (ph && id !== 'daily_closings') un = orig.call(ref.where(id === 'users' ? firebase.firestore.FieldPath.documentId() : 'customerPhone', '==', ph), next, err);
-        const by = activeCustomer && !activeCustomer.referralRewardClaimed && activeCustomer.referredBy;
-        if (by && cloudDb) cloudDb.collection('users').doc(by).get().then(d => { if (d.exists) allRegisteredCustomers[by] = d.data(); }).catch(() => {}); };
-    tick(); setInterval(tick, 1500); return () => un && un(); }; }
-
 const css = document.createElement('style');
 css.textContent = `
 body.zr.dark-mode{--bg-main:#0b0807!important;--bg-surface:rgba(255,255,255,.055)!important;--bg-card:rgba(255,255,255,.065)!important;--bg-elevated:rgba(255,255,255,.09)!important;--border-subtle:rgba(255,255,255,.1)!important;--border-strong:rgba(255,255,255,.18)!important;background:transparent!important}
@@ -13161,6 +13149,57 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     sync(); setInterval(sync, 700);
 });
+})();
+</script>
+<script>
+/* ===== T) كاشف مشاكل الاتصال + صالة سما الروسان ===== */
+(function () {
+const $ = i => document.getElementById(i);
+const css = document.createElement('style');
+css.textContent = `#ztNet{position:fixed;top:8px;left:8px;right:8px;z-index:2147483000;display:none;background:#7f1d1d;color:#fff;border-radius:12px;padding:9px 12px;font-size:12px;line-height:1.7}
+#zDineStrip{display:none}.zt-w{margin-top:10px;border-radius:14px;padding:12px;background:var(--brand-primary-light);border:1px solid var(--brand-primary);color:var(--text-primary)}body.zr.dark-mode .zt-w{background:rgba(45,106,79,.3)}.zt-w b{font-size:15px}.zt-w small{display:block;font-size:11.5px;color:var(--text-secondary);margin-bottom:8px}
+.zt-f{display:flex;justify-content:space-between;border-top:1px solid var(--border-subtle);margin-top:10px;padding-top:10px}.zt-f button,.zt-s{background:none;border:0;color:var(--text-primary);font:700 12.5px var(--font-main);cursor:pointer}
+.zt-s{display:flex;justify-content:space-between;width:100%}
+#ztSheet{position:fixed;inset:0;z-index:999990;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center}#ztSheet>div{width:100%;max-width:480px;background:#212124;color:#fff;border-radius:24px 24px 0 0;padding:18px 16px 28px;animation:slideUpSheet .22s ease-out}
+.zt-g{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:14px}.zt-g button{width:64px;height:64px;border-radius:50%;border:1px solid #45454b;background:#2c2c30;color:#fff;font:800 20px var(--font-num);transition:.2s;cursor:pointer}.zt-g button.on{background:#2d6a4f;transform:translateY(-8px) scale(1.12);box-shadow:0 12px 20px rgba(0,0,0,.5)}`;
+document.head.appendChild(css);
+
+/* إظهار سبب فشل الاتصال بدل ما يختفي بصمت */
+const net = document.createElement('div'); net.id = 'ztNet'; net.onclick = () => net.style.display = 'none'; document.body.appendChild(net);
+const report = (where, x) => { net.textContent = 'مشكلة اتصال: ' + where + ' — ' + ((x && (x.code || x.message)) || x); net.style.display = 'block'; };
+const F = window.firebase && firebase.firestore;
+if (F) {
+    [F.Query, F.DocumentReference].forEach(C => { if (!C) return; const o = C.prototype.onSnapshot; C.prototype.onSnapshot = function (next, err) { const w = this.id || this.path || 'قراءة'; return o.call(this, next, x => { report(w, x); if (err) err(x); }); }; });
+    const set = F.DocumentReference && F.DocumentReference.prototype.set;
+    if (set) F.DocumentReference.prototype.set = function () { const p = set.apply(this, arguments), w = 'حفظ ' + this.path.split('/')[0]; p.catch(x => report(w, x)); return p; };
+}
+setTimeout(() => {
+    if (!window.firebase || !firebase.firestore) report('مكتبة Firebase', 'ما تحملت (افحص الإنترنت)');
+    else if (!cloudDb) report('Firebase', 'ما اشتغل الاتصال');
+    else if (firebase.auth && !firebase.auth().currentUser) report('تسجيل الدخول المجهول', 'فشل (Authentication ← Anonymous)');
+}, 9000);
+
+if (document.documentElement.getAttribute('data-portal')) return;
+const dine = () => { try { return JSON.parse(sessionStorage.getItem('cc_dine')) || {}; } catch (x) { return {}; } };
+const count = () => Math.min(20, (safeGet('cc_dine_cfg', {}).tables) || 7);
+const sheet = document.createElement('div'); sheet.id = 'ztSheet'; sheet.onclick = ev => { if (ev.target === sheet) sheet.style.display = 'none'; }; document.body.appendChild(sheet);
+window.ztOpen = () => { const cur = dine().table; sheet.innerHTML = `<div><b>اختار رقم طاولتك</b><div class="zt-g">${Array.from({ length: count() }, (_, i) => `<button class="${cur === i + 1 ? 'on' : ''}" onclick="ztPick(this,${i + 1})">${i + 1}</button>`).join('')}</div></div>`; sheet.style.display = 'flex'; };
+window.ztPick = (btn, n) => { sheet.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn)); setTimeout(() => { sheet.style.display = 'none'; zdPick(n); zdStart(); draw(); }, 320); };
+let box, sig = '';
+function draw() {
+    const bar = document.querySelector('.zs-box .fulfillment-bar'); if (!bar) return;
+    if (!box) { box = document.createElement('div'); bar.after(box); }
+    const d = dine(), btn = $('btnServiceDine'), on = currentBranchIndex === 1 && btn && btn.style.display !== 'none' && d.on;
+    const s = on ? 'on' + (d.table || 0) : ''; if (s === sig) return; sig = s;
+    box.innerHTML = !on ? '' : (d.table ? `<div class="zt-w"><button class="zt-s" onclick="ztOpen()"><span>طاولتك <span class="num-font">${String(d.table).padStart(2, '0')}</span></span><span>تغيير</span></button></div>`
+        : `<div class="zt-w"><b>أهلاً بجلستك</b><small>اختار رقم طاولتك عشان نوصّل الطلب إلها</small><button class="btn-brand-solid" onclick="ztOpen()">اختيار الطاولة</button></div>`)
+        + `<div class="zt-f"><button onclick="zdCall('waiter')">🔔 طلب موظف</button><button onclick="zdCall('bill')">🧾 طلب الفاتورة</button></div>`;
+}
+document.addEventListener('DOMContentLoaded', () => setTimeout(() => {
+    const f = window.setServiceFulfillment;
+    window.setServiceFulfillment = function (m) { f.apply(this, arguments); if (m === 'dinein' && $('screen-dinein').classList.contains('active')) navigateRouter('screen-home'); draw(); };
+    draw(); setInterval(draw, 600);
+}, 0));
 })();
 </script>
 </body>
