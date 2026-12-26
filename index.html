@@ -10112,14 +10112,24 @@ function invMsg(o, who) {
         ' التوصيل: ' + Number(o.deliveryFee || 0).toFixed(2) + ' د.أ', ' *الإجمالي المستحق: ' + Number(o.total).toFixed(2) + ' د.أ*', who === 'customer' ? ' نقاط مكتسبة: ' + (o.earnedPoints || 0) : '',
         ' ' + (o.date || '') + ' ' + (o.time || ''), L, who === 'customer' ? 'نتمنى لك تجربة مميزة  تابع طلبك من التطبيق' : ' يرجى تأكيد الطلب من لوحة الفرع'].filter(Boolean).join('\n');
 }
+function newOrderMsg(o) {
+    const where = o.mode === 'dinein' ? 'داخل الصالة، طاولة ' + o.table : o.mode === 'pickup' ? 'استلام من الفرع' : 'توصيل: ' + [o.town, o.addressNotes].filter(Boolean).join('، ');
+    const items = (o.items || []).map(i => { const x = [i.size, i.flavor, (i.addons || []).map(v => typeof v === 'string' ? v : v.name).join('، '), i.notes].filter(Boolean).join('، '); return `▪ *${i.qty}×* ${i.name}${i.isRedeemedReward ? ' (مكافأة)' : ''}${x ? '\n     _' + x + '_' : ''}`; }).join('\n');
+    return [`*طلب جديد* #${o.orderId}`, `*${o.branchName}*`, '━━━━━━━━━━━━', `الزبون: ${o.customerName}`, `الهاتف: ${o.customerPhone}`, where, '━━━━━━━━━━━━', items, '━━━━━━━━━━━━',
+        Number(o.discountAmount) > 0 ? `الخصم: ${Number(o.discountAmount).toFixed(2)} د.أ` : '', Number(o.deliveryFee) > 0 ? `التوصيل: ${Number(o.deliveryFee).toFixed(2)} د.أ` : '',
+        `*المجموع: ${Number(o.total).toFixed(2)} د.أ*`, `الدفع: ${o.paymentMethod}`, `${o.date || ''} ${o.time || ''}`].filter(Boolean).join('\n');
+}
 const _confirm = window.confirmOrderAndForwardWhatsApp;
 window.confirmOrderAndForwardWhatsApp = async function () {
-    const before = activeOrdersList[0] && activeOrdersList[0].orderId, r = await _confirm.apply(this, arguments), o = activeOrdersList[0];
-    if (o && o.orderId !== before && o.mode !== "dinein") {
-        const b = branchesContacts[o.branchId] || branchesContacts[0];
-        const w = window.open('https://wa.me/' + waNum(o.branchWhatsapp || b.whatsapp) + '?text=' + encodeURIComponent(invMsg(o, 'branch')), '_blank');
-        if (!w) showModernToast('اضغط "إرسال للفرع" في الفاتورة لإكمال الإرسال عبر واتساب', 'info');
-    }
+    const had = new Set(activeOrdersList.map(x => x.orderId)), r = await _confirm.apply(this, arguments);
+    const o = activeOrdersList.find(x => !had.has(x.orderId) && activeCustomer && x.customerPhone === activeCustomer.phone);
+    if (!o) return r;
+    const b = branchesContacts[o.branchId] || branchesContacts[0], url = 'https://wa.me/' + waNum(b.whatsapp || o.branchWhatsapp) + '?text=' + encodeURIComponent(newOrderMsg(o));
+    closeOfficialInvoiceModal();
+    const d = document.createElement('div'); d.id = 'zSent';
+    d.innerHTML = '<div><b>وصل طلبك للفرع</b><p>ابعت نسخة على واتساب الفرع لتأكيد أسرع</p><a target="_blank" rel="noopener">إرسال على واتساب</a><button type="button">متابعة الطلب</button></div>';
+    d.querySelector('a').href = url; d.querySelector('a').onclick = () => setTimeout(() => d.remove(), 300); d.querySelector('button').onclick = () => d.remove();
+    document.body.appendChild(d);
     return r;
 };
 const _inv = window.openOfficialInvoiceModal;
@@ -13215,28 +13225,11 @@ body.branch-sama-theme .drawer-hero-header{background-image:linear-gradient(120d
 .drawer-item-row svg{color:#d4a94f}
 #zuFly{position:fixed;inset:0;z-index:2147483000;background:rgba(10,8,8,.82);color:#fff;font:800 16px var(--font-main);text-align:center}#zuFly p{margin-top:28vh}#zuFly svg,#zuFly i{position:fixed;left:0;top:0}#zuFly i{width:56px;height:56px;border-radius:50%;border:2px solid #e6c28a;opacity:0}`;
 document.head.appendChild(css);
-function plane(from) {
-    const tab = $('tabBtnTrack'); if (!tab) return;
-    const el = document.createElement('div'); el.id = 'zuFly';
-    el.innerHTML = '<p>طلبك بالطريق إلى الفرع</p><i></i><svg width="64" height="64" viewBox="0 0 64 64"><path d="M4 30L60 6 44 56 30 40z" fill="#fff"/><path d="M60 6L30 40l-2 18 8-12z" fill="#d9c7a8"/></svg>';
-    document.body.appendChild(el);
-    const r = tab.getBoundingClientRect(), tx = r.left + r.width / 2, ty = r.top > 0 ? r.top + 18 : innerHeight - 40, s = el.querySelector('svg'), ring = el.querySelector('i');
-    const at = (x, y, a, k) => ({ transform: `translate(${x - 32}px,${y - 32}px) rotate(${a}deg) scale(${k})` });
-    s.animate([at(from.x, from.y, 0, .6), at(innerWidth * .2, innerHeight * .45, -35, 1.3), at(innerWidth * .8, innerHeight * .2, 20, 1.1), at(tx, ty, 125, .35)], { duration: 2000, easing: 'ease-in-out', fill: 'forwards' });
-    ring.animate([{ opacity: 1, transform: `translate(${tx - 28}px,${ty - 28}px) scale(.3)` }, { opacity: 0, transform: `translate(${tx - 28}px,${ty - 28}px) scale(1.8)` }], { delay: 1900, duration: 600 });
-    setTimeout(() => el.remove(), 2550);
-}
 document.addEventListener('DOMContentLoaded', () => {
     const head = document.querySelector('.home-hero-header');
     if (head) head.insertAdjacentHTML('afterbegin', '<div class="zu-leaves">' + Array.from({ length: 11 }, (_, i) => `<svg width="${14 + i % 4 * 4}" height="${14 + i % 4 * 4}" viewBox="0 0 24 24" style="left:${(i * 37 + 5) % 96}%;animation-duration:${7 + i % 5}s;animation-delay:-${i * 1.3}s"><path d="M12 2C19 6 22 13 12 22 2 13 5 6 12 2z" fill="${['#d9822b', '#b8432f', '#e0ac3e'][i % 3]}"/><path d="M12 5v18" stroke="#5a2a12" fill="none"/></svg>`).join('') + '</div>');
     const n = document.querySelector('#sidebarDrawer [onclick*="openCustomerNotificationsModal"]'); if (n) n.style.display = 'none';
-    const conf = window.confirmOrderAndForwardWhatsApp;
-    window.confirmOrderAndForwardWhatsApp = async function () {
-        const b = document.querySelector('[onclick="confirmOrderAndForwardWhatsApp()"]'), r = b && b.getBoundingClientRect(), before = activeOrdersList[0] && activeOrdersList[0].orderId;
-        const out = await conf.apply(this, arguments);
-        if (activeOrdersList[0] && activeOrdersList[0].orderId !== before) { closeOfficialInvoiceModal(); plane(r ? { x: r.left + r.width / 2, y: r.top } : { x: innerWidth / 2, y: innerHeight / 2 }); }
-        return out;
-    };
+    
     /* محرر الانترو داخل إعدادات الموقع */
     setTimeout(() => {
         const t = $('zxText'); if (!t) return; const card = t.closest('.clean-card');
@@ -13467,25 +13460,18 @@ const busy=new Set(), openCards=new Set();
 const stageNames={pending:'جديدة',preparing:'قيد التحضير',ready:'جاهزة للتسليم',completed:'مكتملة',cancelled:'ملغاة'};
 const stages=['pending','preparing','ready','completed','cancelled'];
 function orders(c,rows,branch){if(!c)return;const q=c.dataset.query||'', filter=branch?branchAdminOrderFilter:adminOrderStatusFilter;const all=activeOrdersList.filter(o=>branch?Number(o.branchId)===Number(activeBranchAdminSession.branchId):adminOrderBranchFilter==='all'||Number(o.branchId)===Number(adminOrderBranchFilter));const shown=rows.filter(o=>[o.orderId,o.customerName,o.customerPhone,o.branchName].some(v=>String(v||'').toLowerCase().includes(q.toLowerCase())));const old=c.querySelector('.cc-desk-search'), focused=document.activeElement===old, pos=old?.selectionStart;
-const tab=filter==='all'?'pending':filter==='cancelled'?'completed':filter, hist=tab==='completed', seen=window.zkSeen||(window.zkSeen=new Set());
+const hist=filter==='completed'||filter==='cancelled';
 const btn=(id,act,cls,txt)=>`<button type="button" class="${cls}" data-id="${esc(id)}" data-act="${act}" ${busy.has(id)?'disabled':''}>${txt}</button>`;
-const where=o=>o.mode==='dinein'?['طاولة',o.table??'—']:o.mode==='pickup'?['طلب','استلام']:['طلب','توصيل'];
-const ticket=o=>{const id=String(o.orderId), [w1,w2]=where(o), min=o.createdAt?Math.floor((Date.now()-o.createdAt)/60000):0, fresh=!seen.has(id);seen.add(id);
-return `<article class="zk-t${fresh?' in':''}${min>=10&&o.status!=='ready'?' late':''}"><header><div><small>${w1}</small><b>${esc(w2)}</b></div><time>${min<60?Math.max(0,min)+' د':Math.floor(min/60)+' س'}</time></header>
-<p class="zk-who">${esc(o.customerName||'عميل')} <a href="tel:${esc(String(o.customerPhone||'').replace(/[^\d+]/g,''))}" dir="ltr">${esc(o.customerPhone||'')}</a></p>
-<p class="zk-sub">#${esc(id)} · ${esc(o.branchName||'')}</p>
-<ul>${(o.items||[]).map(i=>{const x=[i.size,i.flavor,(i.addons||[]).map(v=>typeof v==='string'?v:v.name).join('، '),i.isRedeemedReward?'مكافأة':''].filter(Boolean).join('، ');return `<li><b>${fmt(i.qty)}</b><span>${esc(i.name)}${x?`<small>${esc(x)}</small>`:''}${i.notes?`<mark>${esc(i.notes)}</mark>`:''}</span></li>`}).join('')}</ul>
-${o.addressNotes||o.town?`<p class="zk-sub">${esc(o.town||'')} ${esc(o.addressNotes||'')}</p>`:''}
-<p class="zk-sum"><span>${esc(o.paymentMethod||'')}</span><b>${money(o.total)}</b></p>
-${btn(id,next[o.status],'zk-go',busy.has(id)?'جاري الحفظ…':o.status==='pending'?'ابدأ التحضير':o.status==='preparing'?'جاهز':'سلّمت الطلب')}
-<footer>${btn(id,'invoice','zk-l','الفاتورة')}${btn(id,'cancelled','zk-l zk-no','إلغاء')}</footer></article>`};
-const row=o=>`<div class="zk-row" data-s="${o.status}"><div><b>${esc(o.customerName||'عميل')}</b><small>${esc(where(o).join(' '))} · ${esc(o.date||'')} ${esc(o.time||'')} · ${stageNames[o.status]}</small></div>${btn(String(o.orderId),'invoice','zk-l',money(o.total))}</div>`;
-const n=k=>all.filter(o=>o.status===k).length;
-const list=shown.filter(o=>hist?o.status==='completed'||o.status==='cancelled':o.status===tab).sort((x,y)=>hist?(y.createdAt||0)-(x.createdAt||0):(x.createdAt||0)-(y.createdAt||0));
-c.innerHTML=`<section class="zk" data-tab="${tab}">${navigator.onLine&&cloudDb?'':'<p class="zk-off">غير متصل، التحديث متوقف</p>'}<nav>${[['pending','جديدة'],['preparing','تحضير'],['ready','جاهزة']].map(([k,t])=>`<button type="button" data-filter="${k}" data-k="${k}" aria-pressed="${tab===k}" class="${k==='pending'&&n(k)?'ring':''}"><b>${n(k)}</b>${t}</button>`).join('')}</nav>
-<div class="zk-tools"><input class="ios-input-field cc-desk-search" aria-label="بحث" placeholder="بحث بالاسم أو الرقم" value="${esc(q)}"><button type="button" data-filter="${hist?'pending':'completed'}">${hist?'رجوع للحالية':'السجل'}</button></div>
-<div class="${hist?'zk-hist':'zk-grid'}">${list.map(hist?row:ticket).join('')||'<p class="zk-empty">ما في طلبات هلأ</p>'}</div></section>`;
-const input=c.querySelector('.cc-desk-search');input.oninput=()=>{c.dataset.query=input.value;orders(c,rows,branch)};if(focused){input.focus();input.setSelectionRange(pos,pos)};c.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>branch?setBranchOrderFilter(b.dataset.filter):setAdminOrderFilter(b.dataset.filter));c.querySelectorAll('details[data-detail]').forEach(d=>d.ontoggle=()=>{if(d.open)openCards.add(d.dataset.detail);else openCards.delete(d.dataset.detail)});c.querySelectorAll('[data-act]').forEach(b=>b.onclick=async()=>{const id=b.dataset.id, st=b.dataset.act;if(st==='invoice')return openOfficialInvoiceModal(id);const o=activeOrdersList.find(x=>String(x.orderId)===id);if(!o||!next[o.status]||(st!==next[o.status]&&st!=='cancelled')||busy.has(id))return;if(st==='cancelled'&&!confirm('تأكيد '+(o.status==='pending'?'رفض':'إلغاء')+' الطلب '+id+'؟'))return;if(!navigator.onLine||!cloudDb)return showModernToast('الاتصال مطلوب لتحديث الطلب','danger');if(branch?(!activeBranchAdminSession||!isBranchAdminAuthorized(activeBranchAdminSession.branchId)):!isMasterAdminAuthorized())return showModernToast('غير مصرّح','danger');const prev=o.status;busy.add(id);const refresh=()=>branch?renderBranchAdminDashboard():renderAdminOrdersPanel();refresh();try{const ref=cloudDb.collection('orders').doc(id);await cloudDb.runTransaction(async tx=>{const snap=await tx.get(ref);if(!snap.exists||snap.data().status!==prev||Number(snap.data().branchId)!==Number(o.branchId))throw Error('changed');tx.update(ref,{status:st,statusChangedAt:Date.now()});});const live=activeOrdersList.find(x=>String(x.orderId)===id);if(live){live.status=st;live.statusChangedAt=Date.now();safeSet('cc_orders',activeOrdersList);recordOrderIntoPermanentSalesLedger(live);if(st==='cancelled'&&!live.cancelSettled&&typeof window.omarSettleCancel==='function')window.omarSettleCancel(live);}updateHomeLiveTrackerBanner();showModernToast('تم تحديث حالة الطلب','success');}catch(e){showModernToast('تعذر تأكيد التحديث أو تغيرت حالة الطلب. تحقق من الاتصال.','danger');}finally{busy.delete(id);refresh();}});}
+const card=o=>{const id=String(o.orderId), where=o.mode==='dinein'?'طاولة '+(o.table??''):o.mode==='pickup'?'استلام':'توصيل';
+const items=(o.items||[]).map(i=>{const x=[i.size,i.flavor,(i.addons||[]).map(v=>typeof v==='string'?v:v.name).join('، '),i.notes].filter(Boolean).join('، ');return `<li>${fmt(i.qty)}× ${esc(i.name)}${x?` <small>(${esc(x)})</small>`:''}</li>`}).join('');
+return `<article class="zs" data-s="${esc(o.status)}"><header><b>${esc(where)} · ${esc(o.customerName||'عميل')}</b><span>${esc(stageNames[o.status]||'')}</span></header><ul>${items}</ul>
+<div class="zs-foot"><b>${money(o.total)}</b>${next[o.status]?btn(id,next[o.status],'zs-go',busy.has(id)?'لحظة…':o.status==='pending'?'قبول':o.status==='preparing'?'جاهز':'تم التسليم'):''}</div>
+<details data-detail="${esc(id)}" ${openCards.has(id)?'open':''}><summary>التفاصيل</summary><p>${esc(o.branchName||'')} · ${esc(o.time||'')} · ${esc(o.paymentMethod||'')}</p><p><a href="tel:${esc(String(o.customerPhone||'').replace(/[^\d+]/g,''))}" dir="ltr">${esc(o.customerPhone||'')}</a></p><p>${esc(o.town||'')} ${esc(o.addressNotes||'')}</p><div>${btn(id,'invoice','zs-l','الفاتورة')}${next[o.status]?btn(id,'cancelled','zs-l zs-no','إلغاء الطلب'):''}</div></details></article>`};
+const live=all.filter(o=>next[o.status]).length, rank={pending:0,preparing:1,ready:2};
+const list=rows.filter(o=>hist?!next[o.status]:next[o.status]).sort((x,y)=>hist?(y.createdAt||0)-(x.createdAt||0):(rank[x.status]-rank[y.status])||(x.createdAt||0)-(y.createdAt||0));
+const source=filter==='all'||filter==='completed'?list:all.filter(o=>next[o.status]);
+c.innerHTML=`<section class="zk">${navigator.onLine&&cloudDb?'':'<p class="zs-off">غير متصل</p>'}<nav><button type="button" data-filter="all" aria-pressed="${!hist}">الطلبات (${live})</button><button type="button" data-filter="completed" aria-pressed="${hist}">المنتهية</button></nav>${(hist?all.filter(o=>!next[o.status]).sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)):source).map(card).join('')||'<p class="zs-empty">ما في طلبات</p>'}</section>`;
+c.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>branch?setBranchOrderFilter(b.dataset.filter):setAdminOrderFilter(b.dataset.filter));c.querySelectorAll('details[data-detail]').forEach(d=>d.ontoggle=()=>{if(d.open)openCards.add(d.dataset.detail);else openCards.delete(d.dataset.detail)});c.querySelectorAll('[data-act]').forEach(b=>b.onclick=async()=>{const id=b.dataset.id, st=b.dataset.act;if(st==='invoice')return openOfficialInvoiceModal(id);const o=activeOrdersList.find(x=>String(x.orderId)===id);if(!o||!next[o.status]||(st!==next[o.status]&&st!=='cancelled')||busy.has(id))return;if(st==='cancelled'&&!confirm('تأكيد '+(o.status==='pending'?'رفض':'إلغاء')+' الطلب '+id+'؟'))return;if(!navigator.onLine||!cloudDb)return showModernToast('الاتصال مطلوب لتحديث الطلب','danger');if(branch?(!activeBranchAdminSession||!isBranchAdminAuthorized(activeBranchAdminSession.branchId)):!isMasterAdminAuthorized())return showModernToast('غير مصرّح','danger');const prev=o.status;busy.add(id);const refresh=()=>branch?renderBranchAdminDashboard():renderAdminOrdersPanel();refresh();try{const ref=cloudDb.collection('orders').doc(id);await cloudDb.runTransaction(async tx=>{const snap=await tx.get(ref);if(!snap.exists||snap.data().status!==prev||Number(snap.data().branchId)!==Number(o.branchId))throw Error('changed');tx.update(ref,{status:st,statusChangedAt:Date.now()});});const live=activeOrdersList.find(x=>String(x.orderId)===id);if(live){live.status=st;live.statusChangedAt=Date.now();safeSet('cc_orders',activeOrdersList);recordOrderIntoPermanentSalesLedger(live);if(st==='cancelled'&&!live.cancelSettled&&typeof window.omarSettleCancel==='function')window.omarSettleCancel(live);}updateHomeLiveTrackerBanner();showModernToast('تم تحديث حالة الطلب','success');}catch(e){showModernToast('تعذر تأكيد التحديث أو تغيرت حالة الطلب. تحقق من الاتصال.','danger');}finally{busy.delete(id);refresh();}});}
 const ra=window.renderAdminOrdersPanel;window.renderAdminOrdersPanel=function(){if(!isMasterAdminAuthorized())return ra.apply(this,arguments);ra.apply(this,arguments);orders($('admLiveOrdersAuditList'),activeOrdersList.filter(o=>(adminOrderBranchFilter==='all'||Number(o.branchId)===Number(adminOrderBranchFilter))&&(adminOrderStatusFilter==='all'||o.status===adminOrderStatusFilter)),false)};
 const rb=window.renderBranchAdminDashboard;window.renderBranchAdminDashboard=function(){rb.apply(this,arguments);if(!activeBranchAdminSession||!isBranchAdminAuthorized(activeBranchAdminSession.branchId))return;orders($('branchPortalOrdersList'),activeOrdersList.filter(o=>Number(o.branchId)===Number(activeBranchAdminSession.branchId)&&(branchAdminOrderFilter==='all'||o.status===branchAdminOrderFilter)),true)};
 let season=safeGet('cc_season_effect','autumn'), original='', listening=false;const allowed=['autumn','snow','rain','off'];function paint(){const el=document.querySelector('.zu-leaves');if(!el)return;if(!original&&el.querySelector('svg'))original=el.innerHTML;el.innerHTML=season==='autumn'?original:season==='off'?'':Array.from({length:season==='snow'?18:25},(_,i)=>`<i class="cc-season-particle ${season}" style="left:${i*37%97}%;height:${season==='snow'?4+i%5:14+i%12}px;${season==='snow'?'width:'+(4+i%5)+'px;':''}animation-duration:${season==='snow'?6+i%5:0.8+i%4*.2}s;animation-delay:-${i*.43}s"></i>`).join('');if($('ccSeasonSelect'))$('ccSeasonSelect').value=season;}
@@ -13498,26 +13484,20 @@ document.addEventListener('DOMContentLoaded',()=>{setup();setInterval(()=>{conne
 #adminPanel-orders [id^=admOrdBranchFilter_]{background:none!important;border:1px solid rgba(140,140,150,.3)!important;color:inherit!important;font-weight:500}
 #adminPanel-orders [id^=admOrdBranchFilter_].active{border-color:var(--brand-accent,#c59b63)!important;color:var(--brand-accent,#c59b63)!important;font-weight:700}
 #adminPanel-orders .clean-card{background:none!important;border:0!important;padding:0!important;box-shadow:none!important}#adminPanel-orders .clean-title{display:none}
-.zk{direction:rtl;--g:var(--brand-accent,#c59b63);--l:rgba(255,255,255,.09);--s:#212124;color:#ececee;font-size:13px}
-body:not(.dark-mode) #adminPanel-orders .zk,body:not(.dark-mode) #branchPortalOrdersList .zk{--l:#e8e2da;--s:#fff;color:#27211d}
-.zk button{font:inherit;cursor:pointer;color:inherit}
-.zk nav{display:flex;border-bottom:1px solid var(--l);margin-bottom:10px}
-.zk nav button{flex:1;display:flex;justify-content:center;align-items:center;gap:6px;border:0;border-bottom:2px solid transparent;background:none;padding:10px 4px;opacity:.6}
-.zk nav [aria-pressed=true]{opacity:1;font-weight:700;border-bottom-color:var(--g)}
-.zk nav b{order:2;font-size:11px;min-width:20px;border-radius:99px;background:var(--l);padding:1px 6px}.zk nav .ring b{background:var(--g);color:#1c1410}
-.zk-tools{display:flex;gap:8px;margin-bottom:12px}.zk-tools input{flex:1;margin:0;font-size:13px}.zk-tools button{border:1px solid var(--l);background:none;border-radius:10px;padding:0 14px}
-.zk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;align-items:start}
-.zk-t{background:var(--s);border:1px solid var(--l);border-radius:14px;padding:12px 14px 6px}
-.zk-t header{display:flex;justify-content:space-between;align-items:center}.zk-t header div{display:flex;gap:5px;align-items:baseline}.zk-t header small,.zk-t header b{font-size:14px;font-weight:700}
-.zk-t time{font-size:11px;opacity:.65}.zk-t.late time{opacity:1;color:#e5737d;font-weight:700}
-.zk-t p{margin:4px 0}.zk-who{display:flex;justify-content:space-between;font-size:12px}.zk-who a{color:inherit;opacity:.75}.zk-sub{font-size:11px;opacity:.55}
-.zk ul{list-style:none;padding:8px 0;margin:8px 0;border-block:1px solid var(--l)}.zk li{display:flex;gap:8px;padding:2px 0}
-.zk li>b{color:var(--g);min-width:22px}.zk li>b::after{content:"×"}.zk li small{display:block;font-size:11px;opacity:.6}.zk mark{display:block;background:none;color:var(--g);font-size:11px}
-.zk-sum{display:flex;justify-content:space-between;font-size:12px}.zk-sum b{font-size:13px}
-.zk-go{width:100%;height:40px;margin-top:6px;border:0;border-radius:10px;background:var(--g);color:#1c1410!important;font-weight:700!important}
-.zk footer{display:flex;justify-content:space-between}.zk-l{border:0;background:none;min-height:36px;font-size:12px!important;opacity:.7}.zk-no{color:#e5737d!important}
-.zk-row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--l)}.zk-row small{display:block;font-size:11px;opacity:.55}.zk-row[data-s=cancelled] b{color:#e5737d}
-.zk button:disabled{opacity:.5}.zk-empty{grid-column:1/-1;text-align:center;opacity:.55;padding:24px}.zk-off{color:#e5737d;font-size:12px;text-align:center}
+.zk{direction:rtl;font-size:13px}.zk button{font:inherit;cursor:pointer;color:inherit}
+.zk nav{display:flex;gap:6px;margin-bottom:10px}.zk nav button{flex:1;padding:9px;border-radius:10px;border:1px solid rgba(140,140,150,.25);background:none}.zk nav [aria-pressed=true]{background:rgba(140,140,150,.18);font-weight:700}
+.zs{border:1px solid rgba(140,140,150,.25);border-radius:12px;padding:12px;margin-bottom:8px}
+.zs header,.zs-foot{display:flex;justify-content:space-between;align-items:center;gap:8px}.zs header span{font-size:11px;opacity:.65}
+.zs ul{list-style:none;padding:0;margin:8px 0;line-height:1.8}.zs small{opacity:.65}
+.zs-go{min-width:120px;height:36px;border:0;border-radius:9px;background:var(--brand-accent,#c59b63);color:#1c1410!important;font-weight:700!important}
+.zs summary{font-size:11px;opacity:.6;cursor:pointer;margin-top:6px}.zs p{margin:4px 0;font-size:12px}.zs a{color:inherit}
+.zs-l{border:0;background:none;text-decoration:underline;min-height:34px;margin-inline-end:14px;padding:0}.zs-no{color:#e5737d!important}
+.zk button:disabled{opacity:.5}.zs-empty{text-align:center;opacity:.55;padding:24px}.zs-off{color:#e5737d;text-align:center}
+#adminPanel-orders div:has(>[id^=admOrdBranchFilter_]){display:none!important}
+/* sent sheet */
+#zSent{position:fixed;inset:0;z-index:1000005;background:rgba(0,0,0,.65);display:flex;align-items:flex-end;justify-content:center}
+#zSent>div{width:min(100%,420px);background:#212124;color:#fff;border-radius:22px 22px 0 0;padding:24px;text-align:center}
+#zSent a,#zSent button{display:block;width:100%;box-sizing:border-box;margin-top:10px;padding:13px;border-radius:12px;font:inherit;text-decoration:none;border:0}#zSent a{background:#1f8f4e;color:#fff;font-weight:800}#zSent button{background:none;color:#bbb}
 /* login: calm, one column */
 #authGatekeeperOverlay .gate-brand,#authGatekeeperOverlay .gate-back,#authGatekeeperOverlay .gate-emblem,#authGatekeeperOverlay::before,#authGatekeeperOverlay::after{display:none!important}
 body #authGatekeeperOverlay#authGatekeeperOverlay{--gate-accent:var(--brand-accent,#c59b63);background:#171719!important}
