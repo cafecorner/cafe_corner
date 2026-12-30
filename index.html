@@ -4146,6 +4146,7 @@ function ccCloudWait(fn) {
 }
 const ccNet = { state:'connecting', orders:false, catalog:false, lastSync:0, error:'' };
 function ccNetUpdate(state,error='') {
+    if(ccNet.state===state&&ccNet.error===error)return;
     ccNet.state=state; ccNet.error=error;
     window.dispatchEvent(new Event('cc:network'));
 }
@@ -4181,6 +4182,7 @@ async function ccConnectCloud() {
             cloudDb=firebase.firestore();
             try{cloudDb.settings({experimentalAutoDetectLongPolling:true,merge:true});}catch(e){}
             attachCloudRealtimeListeners();
+            let ccAuthUid=auth.currentUser?.uid||null;auth.onAuthStateChanged(user=>{const next=user?.uid||null;if(next!==ccAuthUid){ccAuthUid=next;ccNet.orders=false;ccNetUpdate('connecting');ccResumeOrders();}});
             ccCloudQueue.splice(0).forEach(fn=>{try{fn();}catch(e){console.warn('Cloud module',e);}});
         }catch(e){ccNetUpdate('error',e.code||e.message||'connection');console.warn('Firebase init',e);}
         finally{ccCloudInit=null;}
@@ -6732,7 +6734,7 @@ window.confirmOrderAndForwardWhatsApp = async function() {
     }
     if (cartList.length === 0) return showModernToast("سلة المشتريات فارغة!", "danger");
 
-    if (!ccServerReady() || !ccNet.catalog) return showModernToast('انتظر اتصال الطلبات والأصناف بالخادم؛ سلتك محفوظة.', 'danger');
+    try{await ccEnsureCatalog();}catch(err){return showModernToast(ccErrorMessage(err,'التحقق من المنيو')+' السلة محفوظة.','danger');}
     if (cartList.some(i=>!i.isRedeemedReward && !productsList.some(p=>String(p.id)===String(i.id)&&p.isAvailable!==false))) return showModernToast('بعض الأصناف لم تعد متاحة، راجع السلة.', 'danger');
     cartList.forEach(item => {
         if (item.isRedeemedReward) {
@@ -6740,7 +6742,7 @@ window.confirmOrderAndForwardWhatsApp = async function() {
             item.qty = 1;
             return;
         }
-        const realProd = productsList.find(p => p.id === item.id);
+        const realProd = productsList.find(p => String(p.id) === String(item.id));
         if (realProd) {
             let verifiedUnit = Number(realProd.price) || 0;
             const _zs = Array.isArray(realProd.sizes) ? realProd.sizes.find(z => z.name === item.size) : null;
@@ -6815,7 +6817,7 @@ window.confirmOrderAndForwardWhatsApp = async function() {
     orderObj.earnedPoints = Number(orderObj.total)>0 ? Math.max(5,Math.round(Number(orderObj.total)*(loyaltyRules.pointsPerJod||73))) : 0;
     let result;
     try { result = await ccCommitCheckout(orderObj); }
-    catch(err) { console.warn('Order commit:',err.code||err.message); showModernToast(err.userMessage||'لم يصل تأكيد الخادم. سلتك محفوظة؛ أعد المحاولة بنفس الطلب.', 'danger'); return; }
+    catch(err) { console.warn('Order commit:',err.code||err.message); showModernToast(ccErrorMessage(err,'إرسال الطلب')+' السلة محفوظة؛ أعد المحاولة بنفس الطلب.', 'danger'); return; }
     ccTrackSelected=result.order.orderId;ccRememberOrder(result.order);
     if(result.customer && activeCustomer?.phone===result.customer.phone) {
         activeCustomer=result.customer; allRegisteredCustomers[activeCustomer.phone]=activeCustomer;
@@ -9077,11 +9079,13 @@ function attachCloudRealtimeListeners() {
 
     cloudDb.collection('sales_ledger').onSnapshot(snap => {
         const ledgerItems = [];
-        snap.forEach(doc => ledgerItems.push(doc.data()));
-        if (!snap.metadata.fromCache || ledgerItems.length > 0) {
+        if(snap.metadata.hasPendingWrites||snap.metadata.fromCache)return;
+        snap.forEach(doc => ledgerItems.push({...doc.data(),orderId:doc.id}));
+        {
             const map=new Map(ledgerItems.map(o=>[o.orderId,o])); activeOrdersList.forEach(o=>map.set(o.orderId,o));
             salesLedgerList = [...map.values()].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
             safeSet('cc_sales_ledger', salesLedgerList);
+            ccQueueOrderUI();
             updateAdminHubCounters();
             if (document.getElementById('adminPanel-statistics')?.classList.contains('active')) renderAdminStatisticsPanel();
         }
@@ -9870,19 +9874,7 @@ function newOrderMsg(o) {
         Number(o.discountAmount) > 0 ? `الخصم: ${Number(o.discountAmount).toFixed(2)} د.أ` : '', Number(o.deliveryFee) > 0 ? `التوصيل: ${Number(o.deliveryFee).toFixed(2)} د.أ` : '',
         `*المجموع: ${Number(o.total).toFixed(2)} د.أ*`, `الدفع: ${o.paymentMethod}`, `${o.date || ''} ${o.time || ''}`].filter(Boolean).join('\n');
 }
-const _confirm = window.confirmOrderAndForwardWhatsApp;
-window.confirmOrderAndForwardWhatsApp = async function () {
-    const r = await _confirm.apply(this, arguments);
-    const o = r && r.orderId ? r : null;
-    if (!o) return r;
-    const b = branchesContacts[o.branchId] || branchesContacts[0], url = 'https://wa.me/' + waNum(b.whatsapp || o.branchWhatsapp) + '?text=' + encodeURIComponent(newOrderMsg(o));
-    closeOfficialInvoiceModal();
-    const d = document.createElement('div'); d.id = 'zSent';
-    d.innerHTML = '<div><b>تم إرسال الطلب بنجاح</b><p>بانتظار قبول الفرع. إرسال نسخة على واتساب اختياري.</p><a target="_blank" rel="noopener">إرسال على واتساب</a><button type="button">متابعة الطلب</button></div>';
-    d.querySelector('a').href = url; d.querySelector('a').onclick = () => setTimeout(() => d.remove(), 300); d.querySelector('button').onclick = () => d.remove();
-    document.body.appendChild(d);
-    return r;
-};
+
 
 
 /* ---------- تشغيل ---------- */
@@ -10053,8 +10045,8 @@ syncCatalogToCloudAndUI = function () {
 function attachProducts() {
     if (attachedP || !cloudDb) return; attachedP = true;
     cloudDb.collection('products_v2').onSnapshot({ includeMetadataChanges: true }, snap => {
-        if (!ready && snap.metadata.fromCache) return;
-        const wasReady=ready; ready = !snap.metadata.fromCache; ccNet.catalog=ready; window.dispatchEvent(new Event('cc:network'));
+        if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+        const wasReady=ready; ready=true; ccNet.catalog=true; window.dispatchEvent(new Event('cc:network'));
         if(wasReady && snap.docChanges().length===0) return;
         const items = snap.docs.map(d => { const x = d.data(); delete x.updatedAt; return x; }).sort((a, b) => (a.order || 0) - (b.order || 0));
         remote.clear(); items.forEach(i => remote.set(String(i.id), i));
@@ -10175,7 +10167,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <input type="text" class="ios-input-field" id="zaName" placeholder="اسم المساعد" style="margin-bottom:8px"><input type="text" class="ios-input-field" id="zaTag" placeholder="وصف قصير" style="margin-bottom:8px">
         <div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:8px">تُقصّ الصورة مربعة وتوضع على خلفية بيضاء تلقائياً.</div></div>
         <div class="clean-card"><div class="clean-title">صلاحيات المساعد التنفيذية</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;font-weight:700">
-        <label><input type="checkbox" id="zaCap_cancel"> إلغاء الطلبات قبل التحضير</label><label><input type="checkbox" id="zaCap_cart"> إضافة أصناف للسلة</label><label><input type="checkbox" id="zaCap_reorder"> تكرار آخر طلب</label>
+        <label><input type="checkbox" id="zaCap_cancel" disabled hidden> الإلغاء من صلاحيات الفرع فقط</label><label><input type="checkbox" id="zaCap_cart"> إضافة أصناف للسلة</label><label><input type="checkbox" id="zaCap_reorder"> تكرار آخر طلب</label>
         <label><input type="checkbox" id="zaCap_redeem"> استبدال المكافآت</label><label><input type="checkbox" id="zaCap_coupon"> تطبيق أكواد الخصم</label></div></div>
         <button class="btn-brand-solid" onclick="zeinaSave()">حفظ ونشر للجميع</button></div>
         <div id="adminPanel-portals" class="admin-sub-panel">${topbar('روابط البوابات')}<div class="clean-card" id="zPortals"></div></div>`);
@@ -10247,40 +10239,9 @@ function evalMissions(u) {
     });
     if (changed) saveUser(u);
 }
-function settleCancel(ord) {
-    if (!ord || ord.cancelSettled) return; ord.cancelSettled = true;
-    const u = allRegisteredCustomers[ord.customerPhone];
-    if (u) {
-        u.pointsHistory = u.pointsHistory || []; u.missionsClaimed = u.missionsClaimed || {};
-        const earned = Number(ord.earnedPoints) || 0; let out = 0;
-        if (earned) { u.points = Math.max(0, (u.points || 0) - earned); out += earned; u.pointsHistory.unshift({ title: 'سحب نقاط الطلب الملغي ' + ord.orderId, points: -earned, date: today() }); }
-        (ord.items || []).forEach(i => { if (i.isRedeemedReward && i.rewardPointsCost) { u.points = (u.points || 0) + Number(i.rewardPointsCost); u.pointsHistory.unshift({ title: 'استرجاع نقاط مكافأة (طلب ملغي ' + ord.orderId + ')', points: Number(i.rewardPointsCost), date: today() }); } });
-        u.ordersCount = Math.max(0, (u.ordersCount || 0) - 1); u.savedTotal = Math.max(0, (u.savedTotal || 0) - (parseFloat(ord.discountAmount) || 0));
-        Object.keys(u.missionsClaimed).forEach(mid => {
-            const m = systemMissions.find(x => x.id === mid), c = u.missionsClaimed[mid]; if (!m) return;
-            if (progressOf(u, m) < (Number(m.targetCount) || 1)) {
-                u.points = Math.max(0, (u.points || 0) - c.points); out += c.points;
-                u.pointsHistory.unshift({ title: 'سحب مكافأة مهمة: ' + m.title + ' (إلغاء طلب)', points: -c.points, date: today() });
-                
-                delete u.missionsClaimed[mid];
-            }
-        });
-        pushNote(u, 'تم إلغاء الطلب ' + ord.orderId, out ? 'تم سحب ' + out + ' نقطة مرتبطة بالطلب والمهام' : 'تم إلغاء الطلب');
-        saveUser(u);
-    }
-    safeSet('cc_orders', activeOrdersList); recordOrderIntoPermanentSalesLedger(ord);
-    if (cloudDb) cloudDb.collection('orders').doc(ord.orderId).update({ cancelSettled: true }).catch(() => {});
-}
-window.omarSettleCancel = settleCancel; window.omarProgressOf = progressOf; window.omarEvalMissions = evalMissions;
+window.omarSettleCancel = function(){return false;}; window.omarProgressOf = progressOf; window.omarEvalMissions = evalMissions;
 
-['updateAdminOrderStatus', 'updateBranchIsolatedOrderStatus'].forEach(n => {
-    const f = window[n]; if (typeof f !== 'function') return;
-    window[n] = function (id, status) {
-        const o = activeOrdersList.find(x => x.orderId === id), prev = o && o.status, r = f.apply(this, arguments);
-        if (o && status === 'cancelled' && o.status === 'cancelled' && prev !== 'cancelled') settleCancel(o);
-        return r;
-    };
-});
+
 const _conf = window.confirmOrderAndForwardWhatsApp;
 window.confirmOrderAndForwardWhatsApp = async function () { const r = await _conf.apply(this, arguments); try { if(r?.orderId) evalMissions(activeCustomer); } catch (x) { console.warn(x); } return r; };
 
@@ -10458,16 +10419,11 @@ function qtyOf(q) {
 const orderFor = q => { const m = q.match(/cc-?\d{3,}/i), list = mine(); if (m) { const id = m[0].toUpperCase().replace(/^CC-?/, 'CC-'); return list.find(o => o.orderId === id); } return list[0]; };
 
 /* ---------- التنفيذ ---------- */
-function cancelOrder(id) {
-    const o = activeOrdersList.find(x => x.orderId === id);
-    if (!o || !activeCustomer || o.customerPhone !== activeCustomer.phone) return { reply: 'لم أجد هذا الطلب ضمن حسابك.' };
-    if (o.status !== 'pending') return { reply: 'لا يمكنني إلغاء الطلب بعد بدء التحضير. أحوّلك لموظف الفرع.', actionsHtml: staffBtn };
-    window.ccTransitionOrder?.(id,'cancelled','customer',{reason:'إلغاء بطلب العميل عبر المساعد'}).then(ok=>{if(ok)updateHomeLiveTrackerBanner();});
-    return {reply:'جاري إرسال طلب الإلغاء للخادم. راقب حالة الطلب للتأكد من النتيجة.',actionsHtml:btn('متابعة الطلب',"navigateRouter('screen-order-tracking')",true)};
-}
+function cancelOrder(id){return {reply:'تعديل الطلب وإلغاؤه يتمان من جهة الفرع فقط. تواصل مع الموظف وسيتابع طلبك.',actionsHtml:staffBtn};}
+
 window.zeinaDo = function (code) {
     const [k, v] = code.split(':'); let r = null;
-    if (k === 'cancel' && capOk('cancel')) r = cancelOrder(v);
+    if (k === 'cancel') r = cancelOrder(v);
     else if (k === 'redeem' && capOk('redeem')) { const rw = rewardsCatalog.find(x => x.id === v); if (rw) { redeemRewardItem(rw.id); r = { reply: 'تم تنفيذ الاستبدال. المكافأة الآن في سلتك بسعر 0.00 د.أ.' }; } }
     else if (k === 'urgent') {
         const o = activeOrdersList.find(x => x.orderId === v); if (o && activeCustomer) { const b = branchesContacts[o.branchId] || branchesContacts[0], fb = { id: 'fb_' + Date.now(), branchId: o.branchId, branchName: b.name, name: activeCustomer.name, phone: activeCustomer.phone, category: 'شكوى بخصوص طلب', reply: '', createdAt: Date.now(), date: new Date().toLocaleDateString('ar-JO'), text: '[ZEINA - عاجل] تأخر الطلب ' + o.orderId + ' ويحتاج متابعة فورية.' };
@@ -10481,11 +10437,7 @@ const confirmCard = (reply, rows, code, label) => ({ reply, structuredHtml: card
 /* ---------- المهارات ---------- */
 const SK = [
  { t: q => /(الغاء|الغي|لغي|كنسل|cancel)/.test(q) && /(طلب|طلبي|cc)/.test(q), r: (q) => {
-     if (!activeCustomer) return need(); if (!capOk('cancel')) return { reply: 'إلغاء الطلبات يتم عبر الموظف.', actionsHtml: staffBtn };
-     const o = orderFor(q); if (!o) return { reply: 'ما لقيت طلباً مرتبطاً بحسابك لإلغائه.' };
-     if (o.status === 'cancelled') return { reply: 'هذا الطلب ملغي مسبقاً.' };
-     if (o.status !== 'pending') return { reply: 'طلبك ' + e(o.orderId) + ' بدأ تحضيره، فلا أستطيع إلغاءه بنفسي. أحوّلك لموظف الفرع ليقرر.', actionsHtml: staffBtn };
-     return confirmCard('وجدت الطلب وهو مؤهل للإلغاء. راجع التفاصيل ثم أكّد:', [row('الطلب', e(o.orderId)), row('الإجمالي', e(o.total) + ' د.أ'), row('الأثر', 'يُسحب ما كسبته من نقاط الطلب والمهام المرتبطة به')], 'cancel:' + slug(o.orderId), 'تأكيد إلغاء الطلب'); } },
+     if (!activeCustomer) return need(); return {reply:'إلغاء الطلب من صلاحيات الفرع فقط. أحوّلك للموظف لمتابعة طلبك.',actionsHtml:staffBtn}; } },
  { t: q => /(كرر|نفس الطلب|اعد الطلب|مثل المره|مثل المرة|اطلب مثل)/.test(q), r: () => {
      if (!activeCustomer) return need(); if (!capOk('reorder')) return null;
      const o = mine().find(x => x.status !== 'cancelled') || salesLedgerList.find(x => x.customerPhone === activeCustomer.phone && x.status !== 'cancelled');
@@ -11148,7 +11100,7 @@ const B = (t, f) => `<button type="button" class="btn-brand-solid" style="paddin
 const FAQ = [
  { k: ['كيف اطلب', 'طريقه الطلب', 'خطوات الطلب'], a: () => R('## طريقة الطلب\n- اختر الفرع ونوع الخدمة (توصيل أو استلام).\n- اختر الصنف وخصصه (النكهات، الحجم، الإضافات).\n- راجع السلة، اختر المنطقة وطريقة الدفع.\n- أرسل الطلب وتابع حالته من شاشة التتبع.', B('فتح المنيو', "navigateRouter('screen-home')")) },
  { k: ['حالات الطلب', 'مراحل الطلب', 'تتبع الطلب'], a: () => R('## حالات الطلب\n- **جديد:** بانتظار موافقة الفرع.\n- **قيد التحضير:** بدأ الفرع تجهيز الطلب.\n- **جاهز:** جاهز للاستلام أو خرج للتوصيل.\n- **مكتمل:** تم التسليم.\nتصلك إشعارات عند كل تغيير.', B('تتبع الطلب', "navigateRouter('screen-order-tracking')")) },
- { k: ['الغاء الطلب', 'الغي الطلب', 'سياسه الالغاء'], a: () => R('## إلغاء الطلب\nيمكن إلغاء الطلب قبل بدء التحضير من خلال المساعد (اكتب: إلغاء طلبي). بعد بدء التحضير يلزم التواصل مع الفرع. عند الإلغاء تُسحب النقاط المرتبطة بالطلب والمهام.') },
+ { k: ['الغاء الطلب', 'الغي الطلب', 'سياسه الالغاء'], a: () => R('## إلغاء الطلب\nإلغاء الطلب وتعديله من صلاحيات موظفي الفرع. تواصل مع الفرع لمتابعة طلبك. عند الإلغاء تُسحب النقاط المرتبطة بالطلب والمهام.') },
  { k: ['فرق التوصيل والاستلام', 'رسوم التوصيل', 'كم التوصيل', 'اجره التوصيل'], a: () => R('## التوصيل والاستلام\nرسوم التوصيل ومدته تختلف حسب المنطقة وتظهر في السلة قبل الإرسال. الاستلام من الفرع بدون رسوم توصيل.', B('الفروع والمناطق', "sendHalaQuickPrompt('مناطق التوصيل والفروع')")) },
  { k: ['كيف اكسب النقاط', 'كيف تحسب النقاط', 'نظام النقاط'], a: () => R('## نظام النقاط\n- تُضاف **' + (loyaltyRules.pointsPerJod || 73) + '** نقطة لكل 1 د.أ عند تأكيد الطلب.\n- مكافأة إكمال الملف الشخصي: **' + (loyaltyRules.profileCompletionBonus || 150) + '** نقطة مرة واحدة.\n- مكافأة دعوة صديق: **' + (loyaltyRules.referralBonus || 150) + '** نقطة بعد أول طلب للمدعو.\n- مكافآت المهام عند تحقيق شروطها.', B('المهام والنقاط', "navigateRouter('screen-loyalty-tiers')")) },
  { k: ['كيف اطلب المهام', 'شروط المهام', 'ما هي المهام'], a: () => R('## المهام\nتحدد الإدارة مهام مثل شراء كمية من صنف أو قسم. تُحتسب المهمة للطلبات بعد نشرها وتُضاف نقاطها فور تحقق الشرط، وتُسحب عند إلغاء الطلب المرتبط بها.', B('عرض المهام', "navigateRouter('screen-loyalty-tiers')")) },
@@ -11414,12 +11366,6 @@ window.openCustomerNotificationsModal = function () { noteFilter='all'; drawNote
 
 /* ---------- 4) التتبع: إخفاء المكتمل + تأكيد الاستلام + التقييم ---------- */
 function withoutCompleted(fn) { const real = activeOrdersList; if (activeCustomer) activeOrdersList = real.filter(o => !(o.customerPhone === activeCustomer.phone && o.status === 'completed')); try { return fn(); } finally { activeOrdersList = real; } }
-const _tr = renderLiveOrderTrackingScreen;
-renderLiveOrderTrackingScreen = function () {
-    withoutCompleted(_tr); const box = $('liveOrderTrackingMainContent'); if (!box || !activeCustomer) return;
-    const o = activeOrdersList.filter(x => x.customerPhone === activeCustomer.phone && x.status !== 'completed')[0];
-    if (o && o.status === 'ready') box.insertAdjacentHTML('beforeend', `<div class="clean-card" style="border-color:var(--status-success)"><div style="font-size:13px;font-weight:800;margin-bottom:4px">${o.mode === 'pickup' ? 'طلبك جاهز للاستلام' : 'طلبك في الطريق إليك'}</div><div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px">بعد استلام الطلب اضغط التأكيد لإغلاقه وتقييم الخدمة.</div><button class="btn-brand-solid" style="background:var(--status-success)" onclick="zReceived('${slug(o.orderId)}')">تأكيد استلام الطلب</button></div>`);
-};
 const _bn = updateHomeLiveTrackerBanner; updateHomeLiveTrackerBanner = function () { withoutCompleted(_bn); };
 /* ---------- 5) رقم الإصدار ---------- */
 let VER = Object.assign({ version: '1.5.11', build: '78' }, safeGet('cc_app_version', {}));
@@ -11438,7 +11384,7 @@ generateHalaIntelligentReply = function (raw) {
     const q = nq(raw), mine = activeCustomer ? activeOrdersList.filter(o => o.customerPhone === activeCustomer.phone) : [];
     if (/(استلمت|وصلني الطلب|وصل الطلب|تم الاستلام)/.test(q)) {
         if (!activeCustomer) return { reply: 'سجّل دخولك أولاً لتأكيد الاستلام.', actionsHtml: B('تسجيل الدخول', 'enforceAuthGatekeeper(true)') };
-        const o = mine.find(x => x.status === 'ready'); return o ? { reply: 'هل تؤكد استلام الطلب **' + e(o.orderId) + '**؟ سيُغلق الطلب وتنتقل لتقييم الخدمة.', actionsHtml: B('تأكيد الاستلام', "zReceived('" + slug(o.orderId) + "')") } : { reply: 'لا يوجد طلب جاهز أو في الطريق حالياً. يمكنك تأكيد الاستلام بعد أن يصبح الطلب جاهزاً.', actionsHtml: B('تتبع الطلب', "navigateRouter('screen-order-tracking')") };
+        const o = mine.find(x => x.status === 'ready'); return {reply:'تأكيد تسليم الطلب من جهة الفرع. تابع المرحلة الحالية من شاشة التتبع.',actionsHtml:B('تتبع الطلب', "navigateRouter('screen-order-tracking')")};
     }
     if (/(قيم|تقييم)/.test(q) && /(خدمه|طلب|تطبيق|الموقع)/.test(q)) return { reply: 'سأفتح لك نافذة التقييم.', actionsHtml: B('تقييم الآن', "omarOpenRate('app')") };
     if (/(امسح|احذف|ازل|نظف).*(اشعارات)/.test(q)) { if (activeCustomer) zNtClear(); return { reply: 'تم مسح الإشعارات.' }; }
@@ -13014,6 +12960,7 @@ body #authGatekeeperOverlay#authGatekeeperOverlay .gate-link{color:var(--gate-ac
 
 </style>
 <script id="cc-order-engine-final">
+
 /* Order documents remain the primary source. Order, sales ledger and loyalty
    updates are committed together using the existing Firestore collections. */
 let ccOrderUnsub=null, ccOrderRetry=null, ccRenderQueued=false;
@@ -13031,52 +12978,150 @@ const ccLabel=o=>o.status==='ready'?o.mode==='delivery'?'خرج للتوصيل':
 const ccAll=()=>{const m=new Map();for(const o of [...salesLedgerList,...activeOrdersList])if(o?.orderId)m.set(String(o.orderId),o);return [...m.values()].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));};
 const ccErr=msg=>Object.assign(new Error(msg),{userMessage:msg});
 function ccWithDeadline(work,ms=18000){
-    let timer;return Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(ccErr('لم يصل تأكيد الخادم بعد. تحقق من حالة الطلب قبل إعادة المحاولة بنفس السلة.')),ms);})]).finally(()=>clearTimeout(timer));
+    let timer;return Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(new Error('Server confirmation timed out'),{code:'cc-timeout'})),ms);})]).finally(()=>clearTimeout(timer));
+}
+
+// Firestore writes are confirmed independently of listener metadata.
+const ccAttemptAvailable=()=>navigator.onLine!==false;
+const CC_ERRORS=new Map(),CC_RECENT=new Map();
+function ccErrorCode(e){return String(e?.code||'').replace(/^firestore\//,'');}
+function ccErrorMessage(e,action='حفظ الطلب'){
+    if(e?.userMessage)return e.userMessage;
+    const code=ccErrorCode(e),msg=String(e?.message||'');
+    if(code==='permission-denied'||code==='unauthenticated'||code==='auth/operation-not-allowed')return 'رفض الخادم الصلاحية لـ '+action+'. راجع تسجيل الدخول وقواعد Firebase.';
+    if(code==='invalid-argument'||/nested arrays|unsupported field value|invalid data|undefined/i.test(msg))return 'تعذر '+action+' بسبب صيغة بيانات غير صالحة. لم يُحفظ التعديل.';
+    if(code==='resource-exhausted'||/maximum.*size|document.*too large/i.test(msg))return 'حجم البيانات أو حصة قاعدة البيانات تجاوزت الحد. لم يُحفظ التعديل.';
+    if(code==='aborted'||code==='failed-precondition')return 'تغيرت بيانات الطلب أثناء الحفظ. حدّث القائمة وحاول مرة أخرى.';
+    if(!ccAttemptAvailable())return 'الجهاز غير متصل بالإنترنت. لم يصل تأكيد الخادم.';
+    if(['unavailable','deadline-exceeded','cancelled','cc-timeout'].includes(code))return 'لم يصل تأكيد الخادم لـ '+action+'. تحقق من حالة الطلب قبل إعادة المحاولة.';
+    return 'تعذر '+action+(code?' ('+code+')':'')+'. لم يصل تأكيد الخادم.';
+}
+async function ccEnsureCloud(){
+    if(!ccAttemptAvailable())throw ccErr('الجهاز غير متصل بالإنترنت.');
+    if(!cloudDb)await ccWithDeadline(ccConnectCloud(),24000);
+    if(!cloudDb){const e=new Error('Firebase not initialized');e.code=ccNet.error||'unavailable';throw e;}
+    return cloudDb;
+}
+async function ccEnsureCatalog(){
+    await ccEnsureCloud();
+    if(ccNet.catalog&&Array.isArray(productsList))return;
+    const snap=await ccWithDeadline(cloudDb.collection('products_v2').get({source:'server'}),12000);
+    if(snap.metadata?.fromCache)throw ccErr('لم يتم تأكيد المنيو من الخادم. حاول مرة أخرى.');
+    productsList=snap.docs.map(d=>({...d.data(),id:d.data().id??d.id})).sort((a,b)=>(a.order||0)-(b.order||0));
+    ccNet.catalog=true;safeSet('cc_catalog',productsList);safeSet('cc_cloud_catalog',productsList);
+    window.dispatchEvent(new Event('cc:network'));
+}
+function ccCloudValue(v,depth=0){
+    // Preserve Firebase Timestamp/GeoPoint/DocumentReference instances as-is.
+    if(v===undefined||v===null)return null;
+    if(depth>40)throw ccErr('تعذر حفظ الطلب بسبب بنية بيانات غير صالحة.');
+    if(Array.isArray(v))return v.map(x=>{if(Array.isArray(x))throw ccErr('تعذر حفظ الطلب بسبب مصفوفة بيانات متداخلة.');return ccCloudValue(x,depth+1);});
+    if(v&&Object.getPrototypeOf(v)===Object.prototype){
+        const o={};for(const k of Object.keys(v)){if(['__proto__','constructor','prototype'].includes(k)||v[k]===undefined)continue;o[k]=ccCloudValue(v[k],depth+1);}return o;
+    }
+    return v;
+}
+function ccTxSet(tx,ref,data){/* SDK_WRITE */tx.set(ref,ccCloudValue(data));}
+function ccOrderItem(i){
+    const img=String(i.img||'');
+    const item={id:i.id??'',name:String(i.name||'صنف').slice(0,180),cartId:String(i.cartId||''),img:/^https:\/\//i.test(img)&&img.length<2500?img:'',
+        qty:Math.max(1,Math.floor(Number(i.qty)||1)),price:Number(i.price)||0,flavor:String(i.flavor||''),size:String(i.size||''),notes:String(i.notes||'').slice(0,1000),
+        addons:Array.isArray(i.addons)?i.addons.map(a=>typeof a==='string'?a:String(a?.name||'')).filter(Boolean):[]};
+    if(i.isRedeemedReward){item.isRedeemedReward=true;item.rewardId=i.rewardId??i.id??'';item.rewardPointsCost=Number(i.rewardPointsCost)||0;}
+    return item;
+}
+async function ccReadOrder(id){
+    const doc=await ccWithDeadline(cloudDb.collection('orders').doc(String(id)).get({source:'server'}),8000);
+    return doc.exists?{...doc.data(),orderId:String(id)}:null;
+}
+async function ccTryCommit(work,id,confirmed,readCustomer=false){
+    // A timeout never means failure or success. Check the authoritative document before displaying a result.
+    try{return await ccWithDeadline(work,25000);}
+    catch(e){
+        const code=ccErrorCode(e);
+        if(!['cc-timeout','unavailable','deadline-exceeded','cancelled','aborted'].includes(code))throw e;
+        try{
+            const order=await ccReadOrder(id);
+            if(order&&confirmed(order)){
+                let customer=null;
+                if(readCustomer&&order.customerPhone){try{const s=await ccWithDeadline(cloudDb.collection('users').doc(String(order.customerPhone)).get({source:'server'}),7000);if(s.exists)customer=s.data();}catch(x){console.warn('User refresh',ccErrorCode(x));}}
+                return {order,customer,reconciled:true};
+            }
+            if(order)ccRememberOrder(order);
+        }catch(x){console.warn('Order verification',ccErrorCode(x));}
+        throw e;
+    }
+}
+function ccOrderErr(id,e,action){
+    const msg=ccErrorMessage(e,action);
+    CC_ERRORS.set(String(id),msg);console.warn('Order operation',ccErrorCode(e)||e?.message);
+    showModernToast(msg,'danger');return false;
+}
+async function ccRefreshOrders(){
+    try{await ccEnsureCloud();ccResumeOrders();const snap=await ccWithDeadline(cloudDb.collection('orders').get({source:'server'}),10000);ccApplyServerOrders(snap);}
+    catch(e){ccNet.orders=false;ccNetUpdate(ccAttemptAvailable()?'error':'offline',ccErrorCode(e)||'unavailable');showModernToast(ccErrorMessage(e,'مزامنة الطلبات'),'danger');}
 }
 
 function ccRememberOrder(o) {
     if(!o?.orderId)return;
-    const put=(list)=>{const i=list.findIndex(x=>x.orderId===o.orderId);if(i>=0)list[i]=o;else list.unshift(o);};
+    o={...o,orderId:String(o.orderId)};
+    const previous=activeOrdersList.find(x=>String(x.orderId)===o.orderId);
+    if(previous&&Array.isArray(previous.statusHistory)&&Array.isArray(o.statusHistory)&&previous.statusHistory.length>o.statusHistory.length&&(!o.statusRevision||previous.statusHistory.some(h=>h.revision===o.statusRevision)))o=previous;
+    CC_RECENT.set(o.orderId,{order:o,at:Date.now()});
+    const put=list=>{const i=list.findIndex(x=>String(x.orderId)===o.orderId);if(i>=0)list[i]=o;else list.unshift(o);};
     put(activeOrdersList);put(salesLedgerList);safeSet('cc_orders',activeOrdersList);safeSet('cc_sales_ledger',salesLedgerList);
     ccQueueOrderUI();
 }
 function ccQueueOrderUI(){
     if(ccRenderQueued)return;ccRenderQueued=true;
-    if(document.hidden)window.ccNotificationPoll?.();
-    requestAnimationFrame(()=>{ccRenderQueued=false;
-        try{
-            updateAdminHubCounters();updateHomeLiveTrackerBanner();
-            if(cc$('adminPanel-orders')?.classList.contains('active')&&cc$('screen-master-admin')?.classList.contains('active'))renderAdminOrdersPanel();
-            if(cc$('adminPanel-statistics')?.classList.contains('active')&&cc$('screen-master-admin')?.classList.contains('active'))renderAdminStatisticsPanel();
-            if(cc$('screen-branch-admin')?.classList.contains('active'))renderBranchAdminDashboard();
-            if(cc$('screen-order-tracking')?.classList.contains('active'))renderLiveOrderTrackingScreen();
-            if(cc$('screen-orders')?.classList.contains('active')||cc$('screen-order-history')?.classList.contains('active'))renderCustomerOrderHistory();
-            window.dispatchEvent(new Event('cc:orders'));
-        }catch(e){console.warn('Order view',e);}
-    });
+    if(document.hidden)try{window.ccNotificationPoll?.();}catch(e){}
+    const run=()=>{
+        ccRenderQueued=false;
+        const views=[
+          ()=>updateAdminHubCounters(),()=>updateHomeLiveTrackerBanner(),
+          ()=>{if(cc$('adminPanel-orders')?.classList.contains('active')&&cc$('screen-master-admin')?.classList.contains('active'))renderAdminOrdersPanel();},
+          ()=>{if(cc$('adminPanel-statistics')?.classList.contains('active')&&cc$('screen-master-admin')?.classList.contains('active'))renderAdminStatisticsPanel();},
+          ()=>{if(cc$('screen-branch-admin')?.classList.contains('active'))renderBranchAdminDashboard();},
+          ()=>{if(cc$('screen-order-tracking')?.classList.contains('active'))renderLiveOrderTrackingScreen();},
+          ()=>{if(cc$('screen-orders')?.classList.contains('active')||cc$('screen-order-history')?.classList.contains('active'))renderCustomerOrderHistory();}
+        ];
+        for(const view of views)try{view();}catch(e){console.warn('Order view',e.message);}
+        window.dispatchEvent(new Event('cc:orders'));
+    };
+    if(document.hidden)setTimeout(run,0);else requestAnimationFrame(run);
 }
+function ccApplyServerOrders(snap){
+    if(!snap||snap.metadata?.hasPendingWrites)return;
+    if(snap.metadata?.fromCache){ccNet.orders=false;ccNetUpdate(ccAttemptAvailable()?'connecting':'offline');return;}
+    if(!ccAttemptAvailable())return;
+    const docs=new Map(snap.docs.map(d=>[String(d.id),{...d.data(),orderId:String(d.id)}]));
+    // Keep a just-confirmed response through a delayed pre-commit snapshot. Server wins when it has the same or a later history.
+    for(const [id,entry] of CC_RECENT){
+        const remote=docs.get(id),local=entry.order;
+        const rev=local.statusRevision,history=remote?.statusHistory||[];
+        if(Date.now()-entry.at>15000||remote&&(ccStatusStateKey(remote)===ccStatusStateKey(local)||rev&&history.some(h=>h.revision===rev)||!rev&&history.length>(local.statusHistory||[]).length&&Number(remote.createdAt)===Number(local.createdAt))){CC_RECENT.delete(id);continue;}
+        if(!remote||Number(remote.statusChangedAt||remote.createdAt||0)<=Number(local.statusChangedAt||local.createdAt||0))docs.set(id,local);
+        else CC_RECENT.delete(id);
+    }
+    const next=[...docs.values()].sort((a,b)=>(Number(b.createdAt)||0)-(Number(a.createdAt)||0)),before=JSON.stringify(activeOrdersList);
+    for(const row of next){const old=activeOrdersList.find(o=>String(o.orderId)===row.orderId);if(old&&ccStatusStateKey(old)!==ccStatusStateKey(row)&&!CC_BUSY.has(row.orderId))CC_ERRORS.delete(row.orderId);}
+    activeOrdersList=next;
+    const m=new Map(salesLedgerList.filter(o=>o?.orderId).map(o=>[String(o.orderId),o]));next.forEach(o=>m.set(o.orderId,o));
+    salesLedgerList=[...m.values()];ccNet.orders=true;ccNet.lastSync=Date.now();ccNetUpdate('online');
+    if(JSON.stringify(next)!==before){safeSet('cc_orders',next);safeSet('cc_sales_ledger',salesLedgerList);ccQueueOrderUI();}
+}
+let ccOrderListenerGeneration=0;
 function ccResumeOrders(){
     if(!cloudDb)return;
     clearTimeout(ccOrderRetry);if(ccOrderUnsub){ccOrderUnsub();ccOrderUnsub=null;}
-    ccOrderUnsub=cloudDb.collection('orders').onSnapshot({includeMetadataChanges:true},snap=>{
-        const online=!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites&&navigator.onLine;
-        ccNet.orders=online;
-        if(online){ccNet.lastSync=Date.now();ccNetUpdate('online');}
-        else ccNetUpdate(navigator.onLine?'connecting':'offline');
-        if(snap.metadata.hasPendingWrites)return;
-        // Never treat an empty cached snapshot as authoritative.
-        if(snap.metadata.fromCache)return;
-        const docs=snap.docs.map(d=>({...d.data(),orderId:d.id})).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-        const before=JSON.stringify(activeOrdersList);
-        activeOrdersList=docs;
-        const m=new Map(salesLedgerList.map(o=>[o.orderId,o]));docs.forEach(o=>m.set(o.orderId,o));
-        salesLedgerList=[...m.values()];
-        if(JSON.stringify(docs)!==before){safeSet('cc_orders',docs);safeSet('cc_sales_ledger',salesLedgerList);ccQueueOrderUI();}
-    },err=>{
-        ccNet.orders=false;ccNetUpdate('error',err.code||'orders');
-        if(!/permission-denied|unauthenticated/.test(err.code||''))ccOrderRetry=setTimeout(ccResumeOrders,8000);
+    const gen=++ccOrderListenerGeneration;
+    ccOrderUnsub=cloudDb.collection('orders').onSnapshot({includeMetadataChanges:true},snap=>{if(gen===ccOrderListenerGeneration)ccApplyServerOrders(snap);},err=>{
+        if(gen!==ccOrderListenerGeneration)return;
+        ccNet.orders=false;ccNetUpdate(ccAttemptAvailable()?'error':'offline',ccErrorCode(err)||'orders');
+        if(ccAttemptAvailable()&&!/permission-denied|unauthenticated/.test(ccErrorCode(err)))ccOrderRetry=setTimeout(ccResumeOrders,6000);
     });
 }
+
 function ccCheckoutSignature(phone){
     const town=cc$('cartTownSelector')?.value||'', address=cc$('cartAddressNotesInput')?.value||'';
     return JSON.stringify([phone,currentBranchIndex,currentFulfillmentMode,town,address,document.querySelector('input[name="payRadioMethod"]:checked')?.value||'',activeCartCoupon?.code||'',cartList.map(i=>[i.id,i.qty,i.size,i.flavor,i.addons,i.notes,i.isRedeemedReward,i.rewardPointsCost]),safeGet('cc_dine_cfg',{}).tax,sessionStorage.getItem('cc_dine')]);
@@ -13091,17 +13136,17 @@ function ccClearCheckoutId(id){if(safeGet('cc_checkout_pending',null)?.id===id)s
 function ccHistoryEntry(status,at,actor,detail=''){return {status,at,actor,detail};}
 function ccUserHistory(u,title,points,date){u.pointsHistory=Array.isArray(u.pointsHistory)?u.pointsHistory:[];u.pointsHistory.unshift({title,points,date});}
 async function ccCommitCheckout(input){
-    if(!ccServerReady()||!ccNet.catalog)throw ccErr('الاتصال بالخادم غير مؤكد؛ لم يتم إرسال الطلب.');
+    await ccEnsureCatalog();
     const id=input.orderId,phone=input.customerPhone,orderRef=cloudDb.collection('orders').doc(id),
           userRef=cloudDb.collection('users').doc(phone),ledgerRef=cloudDb.collection('sales_ledger').doc(id);
     const couponAtSubmit=activeCartCoupon?{...activeCartCoupon}:null;
-    return ccWithDeadline(cloudDb.runTransaction(async tx=>{
+    return ccTryCommit(cloudDb.runTransaction(async tx=>{
         const existing=await tx.get(orderRef), us=await tx.get(userRef);
         if(!us.exists)throw ccErr('حسابك غير موجود في السحابة. سجل الدخول مجدداً.');
         const u=us.data();
         if(existing.exists){const o=existing.data();if(o.customerPhone!==phone)throw ccErr('تعذر التحقق من رقم الطلب.');return {order:o,customer:u};}
         if(u.isBanned)throw ccErr('الحساب محظور ولا يمكن إرسال الطلب.');
-        const o={...input,items:input.items.map(i=>({...i})),status:'pending',statusChangedAt:input.createdAt,statusHistory:[ccHistoryEntry('pending',input.createdAt,'customer')],checkoutVersion:2};
+        const o={...input,items:input.items.map(ccOrderItem),status:'pending',statusChangedAt:input.createdAt,statusHistory:[ccHistoryEntry('pending',input.createdAt,'customer')],checkoutVersion:3};
         let cpRef=null, cpData=null, refRef=null,refUser=null;
         if(o.couponCode){
             cpRef=cloudDb.collection('settings').doc('coupons');const cpSnap=await tx.get(cpRef);
@@ -13130,22 +13175,22 @@ async function ccCommitCheckout(input){
             if(f){f.status='rewarded';f.points=bonus;}else refUser.invitedFriends.unshift({name:u.name,phone,status:'rewarded',points:bonus,date:o.date});
             u.points+=bonus;u.referralRewardClaimed=true;ccUserHistory(u,'مكافأة تفعيل رمز الدعوة',bonus,o.date);
             o.referralAward={phone:refUser.phone||u.referredBy,points:bonus};
-            tx.set(refRef,refUser);
+            ccTxSet(tx,refRef,refUser);
         }
-        if(cpRef)tx.set(cpRef,cpData);
-        tx.set(orderRef,o);tx.set(ledgerRef,o);tx.set(userRef,u);
+        if(cpRef)ccTxSet(tx,cpRef,cpData);
+        ccTxSet(tx,orderRef,o);ccTxSet(tx,ledgerRef,o);ccTxSet(tx,userRef,u);
         return {order:o,customer:u};
-    }));
+    }),id,o=>String(o.customerPhone)===String(phone),true);
 }
 function ccStaffAllowed(o,role){
-    if(role==='customer')return !!activeCustomer&&activeCustomer.phone===o.customerPhone;
+    if(role==='customer')return !!activeCustomer&&String(activeCustomer.phone)===String(o.customerPhone);
     if(!checkSessionDailyRolloverAndExpiry()||!activeSecuritySession)return false;
     if(role==='branch')return activeSecuritySession.role==='branch'&&activeBranchAdminSession&&Number(o.branchId)===Number(activeBranchAdminSession.branchId)&&isBranchAdminAuthorized(o.branchId);
     return ['master','manager'].includes(activeSecuritySession.role);
 }
 function ccAllowed(o,target,role){
     if(!ccStaffAllowed(o,role))return false;
-    if(role==='customer')return (o.status==='pending'&&target==='cancelled')||(o.status==='ready'&&target==='completed');
+    if(role==='customer')return false;
     return CC_NEXT[o.status]===target||(CC_LIVE.has(o.status)&&target==='cancelled');
 }
 function ccActor(role){return role==='customer'?'customer':role==='branch'?'branch':activeSecuritySession?.role==='manager'?'manager':'admin';}
@@ -13167,8 +13212,8 @@ const ccClone=v=>JSON.parse(JSON.stringify(v));
 const ccSignatureValue=v=>JSON.stringify(v,(key,val)=>val&&typeof val==='object'&&!Array.isArray(val)?Object.fromEntries(Object.keys(val).sort().map(k=>[k,val[k]])):val);
 function ccFingerprint(value){const str=ccSignatureValue(value)||'';let a=2166136261,b=0x9e3779b9;for(let i=0;i<str.length;i++){a=Math.imul(a^str.charCodeAt(i),16777619);b=Math.imul(b^(str.charCodeAt(i)+i),2246822507);}return (a>>>0).toString(36)+'-'+(b>>>0).toString(36);}
 function ccNewRevision(){try{return Date.now().toString(36)+'-'+Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n.toString(36)).join('-');}catch(e){return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);}}
-function ccCaptureFields(o,fields){return fields.map(k=>[k,CC_OWN(o,k),CC_OWN(o,k)?ccClone(o[k]===undefined?null:o[k]):null]);}
-function ccRestoreFields(o,fields,allowed){for(const f of fields||[]){const [key,had,value]=f;if(typeof key!=='string'||['__proto__','prototype','constructor'].includes(key)||(allowed&&!allowed.includes(key)))continue;if(had)o[key]=ccClone(value);else delete o[key];}}
+function ccCaptureFields(o,fields){return fields.map(key=>({key,had:CC_OWN(o,key),value:CC_OWN(o,key)?ccClone(o[key]===undefined?null:o[key]):null}));}
+function ccRestoreFields(o,fields,allowed){for(const f of fields||[]){const {key,had,value}=Array.isArray(f)?{key:f[0],had:f[1],value:f[2]}:(f||{});if(typeof key!=='string'||['__proto__','prototype','constructor'].includes(key)||(allowed&&!allowed.includes(key)))continue;if(had)o[key]=ccClone(value);else delete o[key];}}
 function ccIsClosed(o){
  const date=o.isoDate;if(!date)return false;
  return (typeof dailyClosingsList!=='undefined'?dailyClosingsList:[]).some(x=>x.isoDate===date&&(x.branchId===null||x.branchId===undefined||String(x.branchId)==='all'||Number(x.branchId)===Number(o.branchId)));
@@ -13177,7 +13222,7 @@ function ccLedgerGuard(o){if(ccIsClosed(o))throw ccErr('تم إقفال الحس
 function ccUndoInfo(o){
  if(!o||o.receivedByCustomer||ccIsClosed(o))return null;
  const j=o.statusUndo;
- if(j&&j.version===1&&j.to===o.status&&j.revision===o.statusRevision&&CC_LIVE.has(j.from)){
+ if(j&&[1,2].includes(j.version)&&j.to===o.status&&j.revision===o.statusRevision&&CC_LIVE.has(j.from)){
    if(o.status==='cancelled'&&(!j.accounting||!o.cancelSettled))return null;
    return j;
  }
@@ -13186,17 +13231,17 @@ function ccUndoInfo(o){
  if(!prior||last?.action==='undo'||(last?.status===o.status&&last?.actor==='customer'))return null;
  const fields=ccCaptureFields(o,CC_OPERATION_FIELDS);
  for(const f of fields){
-   if(prior==='pending'&&['acceptedAt','etaMinutes','estimatedReadyAt','readyAt','completedAt','receivedByCustomer'].includes(f[0]) ||
-      prior==='preparing'&&['readyAt','completedAt','receivedByCustomer'].includes(f[0]) ||
-      prior==='ready'&&['completedAt','receivedByCustomer'].includes(f[0])){f[1]=false;f[2]=null;}
+   if(prior==='pending'&&['acceptedAt','etaMinutes','estimatedReadyAt','readyAt','completedAt','receivedByCustomer'].includes(f.key) ||
+      prior==='preparing'&&['readyAt','completedAt','receivedByCustomer'].includes(f.key) ||
+      prior==='ready'&&['completedAt','receivedByCustomer'].includes(f.key)){f.had=false;f.value=null;}
  }
- return {version:1,from:prior,to:o.status,revision:o.statusRevision||null,before:fields,legacy:true};
+ return {version:2,from:prior,to:o.status,revision:o.statusRevision||null,before:fields,legacy:true};
 }
 const CC_FIN_FIELDS=['points','ordersCount','savedTotal','referralRewardClaimed'];
 const CC_REF_FIELDS=['points','referralCount','referralEarnedPoints'];
 function ccFinancialGuard(u,kind){
  const scalar=kind==='referrer'?CC_REF_FIELDS:CC_FIN_FIELDS;
- const projection={fields:ccCaptureFields(u,scalar),historyCount:Array.isArray(u.pointsHistory)?u.pointsHistory.length:0,historyHead:(u.pointsHistory||[]).slice(0,3)};
+ const projection={fields:ccCaptureFields(u,scalar).map(f=>[f.key,f.had,f.value]),historyCount:Array.isArray(u.pointsHistory)?u.pointsHistory.length:0,historyHead:(u.pointsHistory||[]).slice(0,3)};
  if(kind==='referrer')projection.invitedFriends=u.invitedFriends||[];
  else{projection.usedCoupons=u.usedCoupons||{};projection.missionsClaimed=u.missionsClaimed||{};}
  return ccFingerprint(projection);
@@ -13231,22 +13276,24 @@ function ccNoticeOrder(o,role,kind='change'){
  }
 }
 async function ccUndoOrder(id,role='admin'){
- id=String(id);const observed=activeOrdersList.find(x=>String(x.orderId)===id);
+ id=String(id);const observed=ccAll().find(x=>String(x.orderId)===id);
  const undo=ccUndoInfo(observed);
  if(!observed||!undo||role==='customer'||!ccStaffAllowed(observed,role))return showModernToast('لا يمكن التراجع عن هذه الحالة.','danger'),false;
- if(!ccServerReady()||CC_BUSY.has(id))return showModernToast('الاتصال غير متاح أو التحديث قيد التنفيذ.','danger'),false;
- CC_BUSY.add(id);ccPaintDeskLists();
+ if(!ccAttemptAvailable()||CC_BUSY.has(id))return showModernToast('الجهاز غير متصل أو الإجراء قيد التنفيذ.','danger'),false;
+ CC_BUSY.add(id);CC_ERRORS.delete(id);ccPaintDeskLists();
  try{
+   await ccEnsureCloud();
    if(observed.status==='cancelled'&&observed.isoDate){
      // A closed sales report must not be silently modified.
      const snap=await ccWithDeadline(cloudDb.collection('daily_closings').where('isoDate','==',observed.isoDate).get({source:'server'}),12000);
      if(snap.docs.some(d=>{const x=d.data();return x.branchId==null||String(x.branchId)==='all'||Number(x.branchId)===Number(observed.branchId);}))throw ccErr('تم إقفال هذا اليوم المالي؛ لا يمكن استرجاع الطلب تلقائياً.');
    }
    const rev=ccNewRevision(),at=Date.now(),ref=cloudDb.collection('orders').doc(id),ledger=cloudDb.collection('sales_ledger').doc(id);
-   const result=await ccWithDeadline(cloudDb.runTransaction(async tx=>{
+   const result=await ccTryCommit(cloudDb.runTransaction(async tx=>{
      const snap=await tx.get(ref);if(!snap.exists)throw ccErr('الطلب غير موجود في السحابة.');
      const current={...snap.data(),orderId:id},j=ccUndoInfo(current);
-     if(!ccStaffAllowed(current,role)||!j||ccStatusStateKey(current)!==ccStatusStateKey(observed)||j.from!==undo.from)throw ccErr('تغيّرت الحالة من جهاز آخر، أعد فتح الطلب.');
+     if(!ccStaffAllowed(current,role))throw ccErr('لا تملك صلاحية تعديل هذا الطلب.');
+     if(!j||ccStatusStateKey(current)!==ccStatusStateKey(observed)||j.from!==undo.from)return {order:current,conflict:true};
      ccLedgerGuard(current);
      const o={...current,status:j.from,statusChangedAt:at,statusRevision:rev,statusUndo:null};
      ccRestoreFields(o,j.before,CC_OPERATION_FIELDS);
@@ -13271,22 +13318,24 @@ async function ccUndoOrder(id,role='admin'){
        delete o.cancelSettled;delete o.cancellationReason;
      }
      o.statusHistory=[...(Array.isArray(current.statusHistory)?current.statusHistory:[ccHistoryEntry(current.status,current.statusChangedAt||current.createdAt||at,'legacy')]),{...ccHistoryEntry(o.status,at,ccActor(role),'تراجع عن الحالة السابقة'),action:'undo',fromStatus:current.status,revision:rev}];
-     for(const [doc,data] of writes)tx.set(doc,data);tx.set(ref,o);tx.set(ledger,o);
+     for(const [doc,data] of writes)ccTxSet(tx,doc,data);ccTxSet(tx,ref,o);ccTxSet(tx,ledger,o);
      return {order:o,customer};
-   }));
+   }),id,o=>o.statusRevision===rev||(o.statusHistory||[]).some(h=>h.revision===rev),observed.status==='cancelled');
    ccRememberOrder(result.order);
+   if(result.conflict){const msg='الحالة تغيرت من جهاز آخر: '+ccLabel(result.order);CC_ERRORS.set(id,msg);showModernToast(msg,'info');return false;}
    if(result.customer){allRegisteredCustomers[result.customer.phone]=result.customer;safeSet('cc_crm_directory',allRegisteredCustomers);if(activeCustomer?.phone===result.customer.phone){activeCustomer=result.customer;safeSet('cc_active_client_user',activeCustomer);updateProfileDisplayDOM();}}
    ccNoticeOrder(result.order,role,'undo');
    showModernToast('تم التراجع وإعادة الطلب إلى '+ccLabel(result.order),'success');return true;
- }catch(e){console.warn('Undo order',e.code||e.message);showModernToast(e.userMessage||'لم يؤكد الخادم التراجع؛ تحقق من الحالة ثم أعد المحاولة.','danger');return false;}
+ }catch(e){return ccOrderErr(id,e,'التراجع عن الحالة');}
  finally{CC_BUSY.delete(id);ccPaintDeskLists();}
 }
 window.ccUndoOrder=ccUndoOrder;
 
 async function ccTransitionOrder(id,target,role='admin',options={}){
-    id=String(id);const observed=activeOrdersList.find(x=>String(x.orderId)===id);
+    id=String(id);const observed=ccAll().find(x=>String(x.orderId)===id);
+    if(role==='customer'){showModernToast('تعديل حالة الطلب وإلغاؤه من صلاحيات الفرع فقط.','info');return false;}
     if(!observed||!ccAllowed(observed,target,role)){showModernToast('هذا الإجراء غير مسموح لحالة الطلب الحالية.','danger');return false;}
-    if(!ccServerReady()){showModernToast('المزامنة غير متصلة؛ لا يمكن تغيير حالة الطلب.','danger');return false;}
+    if(!ccAttemptAvailable()){showModernToast('الجهاز غير متصل بالإنترنت.','danger');return false;}
     if(CC_BUSY.has(id))return false;
     if(target==='cancelled'&&!options.reason){
         const reason=prompt('سبب '+(observed.status==='pending'?'رفض / إلغاء':'إلغاء')+' الطلب (يظهر للعميل):');
@@ -13294,30 +13343,35 @@ async function ccTransitionOrder(id,target,role='admin',options={}){
         if(!reason.trim()){showModernToast('اكتب سبب الإلغاء أولاً.','danger');return false;}
         options={...options,reason:reason.trim().slice(0,250)};
     }
-    if(target==='completed'&&role==='customer'&&!options.confirmed&&!confirm('هل استلمت الطلب فعلاً؟'))return false;
-    CC_BUSY.add(id);ccPaintDeskLists();if(role==='customer')renderLiveOrderTrackingScreen();
+    CC_BUSY.add(id);CC_ERRORS.delete(id);ccPaintDeskLists();
     const timer=setTimeout(()=>showModernToast('جاري انتظار رد الخادم؛ لا تكرر العملية.','info'),8000);
     const transitionRev=ccNewRevision();
     try{
+        await ccEnsureCloud();
+        if(target==='cancelled'){
+          ccLedgerGuard(observed);
+          if(observed.isoDate){const c=await ccWithDeadline(cloudDb.collection('daily_closings').where('isoDate','==',observed.isoDate).get({source:'server'}),10000);if(c.docs.some(d=>{const v=d.data();return v.branchId==null||String(v.branchId)==='all'||Number(v.branchId)===Number(observed.branchId);}))throw ccErr('تم إقفال الحسابات المالية لهذا اليوم. لا يمكن إلغاء الطلب تلقائياً.');}
+        }
         const ref=cloudDb.collection('orders').doc(id),ledger=cloudDb.collection('sales_ledger').doc(id);
-        const result=await ccWithDeadline(cloudDb.runTransaction(async tx=>{
+        const result=await ccTryCommit(cloudDb.runTransaction(async tx=>{
             const snap=await tx.get(ref);if(!snap.exists)throw ccErr('الطلب لم يعد موجوداً.');
             const current={...snap.data(),orderId:id};
             if(!ccStaffAllowed(current,role))throw ccErr('صلاحية غير كافية.');
-            if(current.status===target)return {order:current};
-            if(ccStatusStateKey(current)!==ccStatusStateKey(observed)||!ccAllowed(current,target,role))throw ccErr('تغيرت حالة الطلب على جهاز آخر؛ جرى تحديث القائمة.');
+            if(current.status===target)return {order:current,already:true};
+            if(ccStatusStateKey(current)!==ccStatusStateKey(observed)||!ccAllowed(current,target,role))return {order:current,conflict:true};
             const at=Date.now(), detail=target==='cancelled'?sanitizeText(String(options.reason||'')):'';
             const o={...current,status:target,statusChangedAt:at,statusRevision:transitionRev,statusHistory:[...(Array.isArray(current.statusHistory)?current.statusHistory:[ccHistoryEntry(current.status,current.createdAt||at,'legacy')]),{...ccHistoryEntry(target,at,ccActor(role),detail),action:'change',fromStatus:current.status,revision:transitionRev}]};
-            o.statusUndo=role==='customer'?null:{version:1,from:current.status,to:target,revision:transitionRev,before:ccCaptureFields(current,CC_OPERATION_FIELDS)};
+            o.statusUndo=role==='customer'?null:{version:2,from:current.status,to:target,revision:transitionRev,before:ccCaptureFields(current,CC_OPERATION_FIELDS)};
             if(target==='cancelled'&&o.statusUndo&&!current.cancelSettled)o.statusUndo.accounting={customer:null,referrer:null,coupon:null};
             if(target==='preparing'){o.acceptedAt=at;o.etaMinutes=Math.max(5,Math.min(120,Number(options.eta)||20));o.estimatedReadyAt=at+o.etaMinutes*60000;}
             if(target==='ready')o.readyAt=at;
             if(target==='completed'){o.completedAt=at;if(role==='customer')o.receivedByCustomer=true;}
             let changedUser=null;
             if(target==='cancelled'){
-                o.cancellationReason=detail;
+                ccLedgerGuard(current);o.cancellationReason=detail;
                 if(!current.cancelSettled){
-                    const userRef=cloudDb.collection('users').doc(current.customerPhone),us=await tx.get(userRef);
+                    const userRef=cloudDb.collection('users').doc(String(current.customerPhone)),us=await tx.get(userRef);
+                    if(!us.exists&&Number(current.checkoutVersion)>=2)throw ccErr('تعذر التحقق من حساب العميل لتسوية النقاط بأمان. لم يُلغَ الطلب.');
                     let cpRef=null,cpData=null,rfRef=null,rfUser=null;
                     if(current.couponRedeemed&&current.couponCode){cpRef=cloudDb.collection('settings').doc('coupons');const c=await tx.get(cpRef);if(c.exists)cpData=c.data();}
                     if(current.referralAward?.phone){rfRef=cloudDb.collection('users').doc(current.referralAward.phone);const r=await tx.get(rfRef);if(r.exists)rfUser=r.data();}
@@ -13331,7 +13385,7 @@ async function ccTransitionOrder(id,target,role='admin',options={}){
                         if(current.referralAward&&rfUser){
                             const refBefore=ccClone(rfUser),n=Number(current.referralAward.points||0);u.points=Math.max(0,u.points-n);u.referralRewardClaimed=false;ccUserHistory(u,'استرجاع مكافأة دعوة الطلب '+id,-n,date);
                             rfUser.points=Math.max(0,Number(rfUser.points||0)-n);rfUser.referralCount=Math.max(0,Number(rfUser.referralCount||0)-1);rfUser.referralEarnedPoints=Math.max(0,Number(rfUser.referralEarnedPoints||0)-n);
-                            const f=rfUser.invitedFriends?.find(x=>x.phone===u.phone);if(f){f.status='pending_order';f.points=0;}ccUserHistory(rfUser,'سحب مكافأة دعوة مرتبطة بإلغاء '+id,-n,date);if(o.statusUndo?.accounting)o.statusUndo.accounting.referrer=ccAccountingPatch(refBefore,rfUser,'referrer',current.customerPhone);tx.set(rfRef,rfUser);
+                            const f=rfUser.invitedFriends?.find(x=>x.phone===u.phone);if(f){f.status='pending_order';f.points=0;}ccUserHistory(rfUser,'سحب مكافأة دعوة مرتبطة بإلغاء '+id,-n,date);if(o.statusUndo?.accounting)o.statusUndo.accounting.referrer=ccAccountingPatch(refBefore,rfUser,'referrer',current.customerPhone);ccTxSet(tx,rfRef,rfUser);
                         }
                         for(const [mid,claim] of Object.entries(u.missionsClaimed||{})){
                             const mission=systemMissions.find(m=>m.id===mid);
@@ -13339,27 +13393,28 @@ async function ccTransitionOrder(id,target,role='admin',options={}){
                                 const pts=Number(claim.points||0);u.points=Math.max(0,u.points-pts);ccUserHistory(u,'سحب مكافأة مهمة: '+mission.title,-pts,date);delete u.missionsClaimed[mid];
                             }
                         }
-                        if(o.statusUndo?.accounting)o.statusUndo.accounting.customer=ccAccountingPatch(userBefore,u,'customer',current.customerPhone);tx.set(userRef,u);changedUser=u;
+                        if(o.statusUndo?.accounting)o.statusUndo.accounting.customer=ccAccountingPatch(userBefore,u,'customer',current.customerPhone);ccTxSet(tx,userRef,u);changedUser=u;
                     }
-                    if(cpData?.data?.[current.couponCode]){const c=cpData.data[current.couponCode],oldCount=Number(c.usedCount||0);c.usedCount=Math.max(0,oldCount-1);if(o.statusUndo?.accounting)o.statusUndo.accounting.coupon={delta:oldCount-c.usedCount,guard:ccFingerprint(c)};cpData.updatedAt=at;tx.set(cpRef,cpData);}
+                    if(cpData?.data?.[current.couponCode]){const c=cpData.data[current.couponCode],oldCount=Number(c.usedCount||0);c.usedCount=Math.max(0,oldCount-1);if(o.statusUndo?.accounting)o.statusUndo.accounting.coupon={delta:oldCount-c.usedCount,guard:ccFingerprint(c)};cpData.updatedAt=at;ccTxSet(tx,cpRef,cpData);}
                     o.cancelSettled=true;
                 }
             }
-            tx.set(ref,o);tx.set(ledger,o);
+            ccTxSet(tx,ref,o);ccTxSet(tx,ledger,o);
             return {order:o,customer:changedUser};
-        }));
+        }),id,o=>o.statusRevision===transitionRev||(o.statusHistory||[]).some(h=>h.revision===transitionRev),target==='cancelled');
         ccRememberOrder(result.order);
+        if(result.conflict){const msg='تغيّرت حالة الطلب على جهاز آخر. الحالة الآن: '+ccLabel(result.order);CC_ERRORS.set(id,msg);showModernToast(msg,'info');return false;}
         if(result.customer){allRegisteredCustomers[result.customer.phone]=result.customer;safeSet('cc_crm_directory',allRegisteredCustomers);if(activeCustomer?.phone===result.customer.phone){activeCustomer=result.customer;safeSet('cc_active_client_user',activeCustomer);updateProfileDisplayDOM();}}
         if(role!=='customer')ccNoticeOrder(result.order,role);
-        showModernToast(target==='cancelled'?'تم إلغاء الطلب وتحديث السجل':target==='completed'?'تم تأكيد التسليم':'تم تحديث الطلب على الخادم','success');
+        showModernToast(result.already?'الطلب بالفعل في هذه الحالة':target==='cancelled'?'تم إلغاء الطلب وتحديث السجل':target==='preparing'?'تم قبول الطلب وتحديث حالته للعميل':target==='completed'?'تم تأكيد التسليم': 'تم تحديث الطلب على الخادم','success');
         return true;
-    }catch(e){console.warn('Order status',e.code||e.message);showModernToast(e.userMessage||'لم يؤكد الخادم التحديث؛ تحقق من الاتصال وحاول مرة أخرى.','danger');return false;}
-    finally{clearTimeout(timer);CC_BUSY.delete(id);ccPaintDeskLists();if(role==='customer')renderLiveOrderTrackingScreen();}
+    }catch(e){return ccOrderErr(id,e,target==='preparing'?'قبول الطلب':target==='cancelled'?'إلغاء الطلب':'تحديث الطلب');}
+    finally{clearTimeout(timer);CC_BUSY.delete(id);ccPaintDeskLists();}
 }
 window.ccTransitionOrder=ccTransitionOrder;
 window.updateAdminOrderStatus=(id,status)=>ccTransitionOrder(id,status,'admin');
 window.updateBranchIsolatedOrderStatus=(id,status)=>ccTransitionOrder(id,status,'branch');
-window.zReceived=async id=>{if(await ccTransitionOrder(id,'completed','customer'))setTimeout(()=>window.omarOpenRate?.(id),250);};
+window.zReceived=()=>{showModernToast('تأكيد التسليم يتم من جهة الفرع. يمكنك متابعة الحالة هنا.','info');navigateRouter('screen-order-tracking');};
 const CC_DESKS=new Map();
 function ccDeskRows(branch){
     if(branch){if(!activeBranchAdminSession||!isBranchAdminAuthorized(activeBranchAdminSession.branchId))return [];return ccAll().filter(o=>Number(o.branchId)===Number(activeBranchAdminSession.branchId));}
@@ -13367,8 +13422,8 @@ function ccDeskRows(branch){
     return ccAll().filter(o=>adminOrderBranchFilter==='all'||Number(o.branchId)===Number(adminOrderBranchFilter));
 }
 function ccDeskCard(o,desk){
-    const id=String(o.orderId),busy=CC_BUSY.has(id),live=CC_LIVE.has(o.status),next=CC_NEXT[o.status],undo=ccUndoInfo(o),liveDoc=activeOrdersList.some(x=>String(x.orderId)===id);
-    const disabled=busy||!ccServerReady()||!liveDoc?'disabled':'';
+    const id=String(o.orderId),busy=CC_BUSY.has(id),live=CC_LIVE.has(o.status),next=CC_NEXT[o.status],undo=ccUndoInfo(o),liveDoc=!!o.orderId;
+    const disabled=busy||!ccAttemptAvailable()||!liveDoc?'disabled':'';
     const action=o.status==='pending'?'قبول الطلب':o.status==='preparing'?(o.mode==='dinein'?'جاهز للتقديم':o.mode==='delivery'?'خروج للتوصيل':'جاهز للاستلام'):'تم التسليم';
     const nowStage=CC_STAGES.indexOf(o.status),elapsed=Math.max(0,Math.floor((Date.now()-(Number(o.createdAt)||Date.now()))/60000));
     const stages=['جديد','تحضير','جاهز','تم'];
@@ -13379,9 +13434,9 @@ function ccDeskCard(o,desk){
     const phone=String(o.customerPhone||'');
     const statusText=o.status==='pending'?'جديد':ccLabel(o);
     const href=ccEsc(phone.replace(/[^+\d]/g,''));
-    const cancelButton=live&&liveDoc?'<button class="ccdesk-text-danger" data-action="cancelled" data-id="'+ccEsc(id)+'" '+disabled+'>'+(o.status==='pending'?'رفض الطلب':'إلغاء الطلب')+'</button>':'';
+    const cancelButton=live&&liveDoc?'<button class="ccdesk-cancel-visible" data-action="cancelled" data-id="'+ccEsc(id)+'" '+disabled+'>'+(o.status==='pending'?'رفض الطلب':'إلغاء الطلب')+'</button>':'';
     const undoButton=undo&&liveDoc?'<button class="ccdesk-undo-btn" type="button" data-action="undo" data-id="'+ccEsc(id)+'" '+disabled+' aria-label="التراجع إلى '+ccEsc(CC_LABEL[undo.from])+'"><span aria-hidden="true">↶</span> تراجع</button>':'';
-    const undoTip=o.status==='cancelled'&&!undo?'<small class="ccdesk-muted">الإلغاء المؤكد من العميل أو المغلق مالياً لا يمكن استرجاعه من هنا.</small>':o.receivedByCustomer?'<small class="ccdesk-muted">تم تأكيد الاستلام من العميل.</small>':'';
+    const undoTip=o.status==='cancelled'&&!undo?'<small class="ccdesk-muted">الإلغاء السابق بلا سجل مالي قابل للعكس لا يمكن استرجاعه تلقائياً.</small>':o.receivedByCustomer?'<small class="ccdesk-muted">تم تأكيد الاستلام من العميل.</small>':'';
     return '<article class="ccdesk-order" data-state="'+ccEsc(o.status)+'"><div class="ccdesk-card-head"><div><div class="ccdesk-number">#'+ccEsc(id.replace(/^CC-/i,''))+'</div><h3>'+ccEsc(o.customerName||'عميل')+'</h3></div><span class="ccdesk-pill">'+ccEsc(statusText)+'</span></div>'+
       '<div class="ccdesk-quick-meta"><span>'+ccEsc(ccMode(o))+'</span><span>'+ccEsc(o.branchName||'')+'</span><span>'+(live?(elapsed?'منذ '+elapsed+' د':'الآن'):ccEsc(o.date||''))+'</span></div>'+
       statusSteps+
@@ -13389,23 +13444,30 @@ function ccDeskCard(o,desk){
       (items.slice(0,3).map(itemRow).join('')||'<small>لا توجد أصناف مسجلة.</small>')+
       (items.length>3?'<details data-detail="'+ccEsc(id+'-items')+'" '+(desk.open.has(id+'-items')?'open':'')+'><summary>عرض باقي الأصناف ('+(items.length-3)+')</summary>'+items.slice(3).map(itemRow).join('')+'</details>':'')+'</div>'+
       (o.mode==='delivery'&&[o.town,o.addressNotes].some(Boolean)?'<div class="ccdesk-address"><span>التوصيل</span><b>'+ccEsc([o.town,o.addressNotes].filter(Boolean).join(' · '))+'</b></div>':'')+
-      (o.cancellationReason?'<div class="ccdesk-alert">سبب الإلغاء: '+ccEsc(o.cancellationReason)+'</div>':'')+
+      (o.cancellationReason?'<div class="ccdesk-alert">سبب الإلغاء: '+ccEsc(o.cancellationReason)+'</div>':'')+(CC_ERRORS.has(id)?'<div class="ccdesk-alert ccdesk-action-error" role="status">'+ccEsc(CC_ERRORS.get(id))+'</div>':'')+
       (live&&next&&liveDoc?'<div class="ccdesk-command">'+(o.status==='pending'?'<label class="ccdesk-eta-label"><span>وقت التجهيز</span><select class="ccdesk-eta" aria-label="وقت تجهيز الطلب">'+[10,15,20,25,30,40,45,60].map(v=>'<option value="'+v+'" '+(Number(desk.eta.get(id)||20)===v?'selected':'')+'>'+v+' دقيقة</option>').join('')+'</select></label>':'')+
-        '<button class="ccdesk-main" data-action="'+next+'" data-id="'+ccEsc(id)+'" '+disabled+'>'+(busy?'جاري الحفظ…':action+' <span aria-hidden="true">←</span>')+'</button>'+undoButton+'</div>':undoButton?'<div class="ccdesk-command">'+undoButton+'</div>':'')+
+        '<button class="ccdesk-main" data-action="'+next+'" data-id="'+ccEsc(id)+'" '+disabled+'>'+(busy?'جاري الحفظ…':action)+'</button>'+cancelButton+undoButton+'</div>':undoButton?'<div class="ccdesk-command">'+undoButton+'</div>':'')+
       '<details class="ccdesk-more" data-detail="'+ccEsc(id)+'" '+(desk.open.has(id)?'open':'')+'><summary><span>التفاصيل والإجراءات الأخرى</span><span class="ccdesk-muted">فتح التفاصيل</span></summary>'+
       '<div class="ccdesk-meta"><div><small>الهاتف</small><a style="color:inherit" dir="ltr" href="tel:'+href+'">'+ccEsc(phone||'—')+'</a></div><div><small>الدفع</small>'+ccEsc(o.paymentMethod||'—')+'</div><div><small>وقت الطلب</small>'+ccEsc((o.date||'')+' '+(o.time||''))+'</div><div><small>وقت التجهيز المتوقع</small>'+ccEsc(o.estimatedReadyAt?ccTime(o.estimatedReadyAt):'—')+'</div></div>'+
-      '<div class="ccdesk-detail-actions"><button class="ccdesk-light" data-action="invoice" data-id="'+ccEsc(id)+'">عرض الإيصال</button>'+cancelButton+'</div>'+undoTip+
+      '<div class="ccdesk-detail-actions"><button class="ccdesk-light" data-action="invoice" data-id="'+ccEsc(id)+'">عرض الإيصال</button>'+'</div>'+undoTip+
       '<div class="ccdesk-history"><b>سجل الحالة</b>'+hist.slice().reverse().map(h=>'<div><span>'+ccEsc((h.action==='undo'?'تراجع إلى ':'')+(CC_LABEL[h.status]||h.status))+'</span><small>'+ccEsc(ccTime(h.at))+'</small></div>').join('')+'<div><span>الفرعي</span><b>'+ccMoney(o.subtotal)+'</b></div><div><span>الخصم</span><b>'+ccMoney(o.discountAmount)+'</b></div><div><span>التوصيل / الصالة</span><b>'+ccMoney(Number(o.deliveryFee||0)+Number(o.dineTax||0))+'</b></div></div></details></article>';
 }
 function ccRequestCancel(id,role){
- const o=activeOrdersList.find(x=>String(x.orderId)===String(id));if(!o||!ccAllowed(o,'cancelled',role)||!ccServerReady())return showModernToast('لا يمكن إلغاء الطلب حالياً','danger');
- document.getElementById('ccCancelSheet')?.remove();
- const shade=document.createElement('div');shade.id='ccCancelSheet';shade.className='ccdesk-dialog';shade.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="ccCancelTitle"><h2 id="ccCancelTitle">'+(o.status==='pending'?'رفض الطلب':'إلغاء الطلب')+'</h2><p>سيظهر السبب للعميل ويُحدّث الإيصال والنقاط.</p><label for="ccCancelReason">سبب الإلغاء</label><textarea id="ccCancelReason" rows="3" maxlength="250" placeholder="اكتب السبب…" required></textarea><div><button class="ccdesk-light" data-close>رجوع</button><button class="ccdesk-confirm-danger" data-confirm>تأكيد الإلغاء</button></div></div>';
- document.body.appendChild(shade);const reason=shade.querySelector('textarea'),last=document.activeElement;
- const close=()=>{shade.remove();if(last?.isConnected)last.focus();};
- shade.querySelector('[data-close]').onclick=close;shade.onclick=e=>{if(e.target===shade)close();};
- shade.onkeydown=e=>{if(e.key==='Escape')close();};reason.focus();
- shade.querySelector('[data-confirm]').onclick=async()=>{const text=reason.value.trim();if(!text){reason.focus();return;}close();await ccTransitionOrder(id,'cancelled',role,{reason:text});};
+    const o=ccAll().find(x=>String(x.orderId)===String(id));
+    if(!o||!ccAllowed(o,'cancelled',role))return showModernToast('الإلغاء متاح للموظف المسؤول عن الطلب فقط.','danger');
+    if(ccIsClosed(o))return showModernToast('الحسابات المالية لهذا اليوم مقفلة.','danger');
+    if(!ccAttemptAvailable())return showModernToast('الجهاز غير متصل بالإنترنت.','danger');
+    document.getElementById('ccCancelSheet')?.remove();
+    const shade=document.createElement('div');shade.id='ccCancelSheet';shade.className='ccdesk-dialog';
+    shade.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="ccCancelTitle"><h2 id="ccCancelTitle">'+(o.status==='pending'?'رفض الطلب':'إلغاء الطلب')+'</h2><p>طلب '+ccEsc(o.orderId)+' · '+ccEsc(o.customerName||'')+'</p><label for="ccCancelPreset">سبب شائع</label><select id="ccCancelPreset"><option value="">اختر أو اكتب السبب</option><option>الصنف غير متوفر</option><option>تعذر تجهيز الطلب حالياً</option><option>تعذر التوصيل</option><option>بناءً على طلب العميل</option><option>أخرى</option></select><label for="ccCancelReason">السبب الذي سيظهر للعميل</label><textarea id="ccCancelReason" rows="3" maxlength="250" placeholder="سبب واضح ومختصر…" required></textarea><p id="ccCancelError" role="status" hidden></p><div><button class="ccdesk-light" data-close>رجوع</button><button class="ccdesk-confirm-danger" data-confirm>تأكيد '+(o.status==='pending'?'الرفض':'الإلغاء')+'</button></div></div>';
+    document.body.appendChild(shade);const reason=shade.querySelector('textarea'),last=document.activeElement,preset=shade.querySelector('select'),save=shade.querySelector('[data-confirm]'),back=shade.querySelector('[data-close]'),error=shade.querySelector('#ccCancelError');
+    let saving=false;const close=()=>{if(saving)return;shade.remove();if(last?.isConnected)last.focus();};
+    preset.onchange=()=>{reason.value=preset.value==='أخرى'?'':preset.value;reason.focus();};
+    back.onclick=close;shade.onclick=e=>{if(e.target===shade)close();};shade.onkeydown=e=>{if(e.key==='Escape')close();};preset.focus();
+    save.onclick=async()=>{const text=reason.value.trim();if(!text){reason.focus();return;}saving=true;save.disabled=back.disabled=preset.disabled=reason.disabled=true;save.textContent='جاري الحفظ…';error.hidden=true;
+      const ok=await ccTransitionOrder(id,'cancelled',role,{reason:text});
+      saving=false;if(ok){shade.remove();return;}save.disabled=back.disabled=preset.disabled=reason.disabled=false;save.textContent='إعادة المحاولة';error.textContent=CC_ERRORS.get(String(id))||'لم يُؤكد الإلغاء. راجع حالة الطلب.';error.hidden=false;
+    };
 }
 
 function ccRenderOrders(branch){
@@ -13420,7 +13482,7 @@ function ccRenderOrders(branch){
         c.querySelector('.ccdesk-search').addEventListener('input',e=>{desk.query=e.target.value;desk.page=0;ccDeskPaint(desk,true);},listener);
         c.querySelector('.ccdesk-sort').onchange=e=>{desk.sort=e.target.value;desk.page=0;ccDeskPaint(desk,true);};
         c.querySelector('.ccdesk-archive-select').onchange=e=>{desk.page=0;branch?setBranchOrderFilter(e.target.value):setAdminOrderFilter(e.target.value);};
-        c.querySelector('.ccdesk-retry').onclick=()=>{if(!navigator.onLine)return showModernToast('الهاتف غير متصل بالإنترنت','danger');if(cloudDb)ccResumeOrders();else ccConnectCloud();};
+        c.querySelector('.ccdesk-retry').onclick=ccRefreshOrders;
         c.addEventListener('change',e=>{if(e.target.matches('.ccdesk-eta')){const id=e.target.closest('.ccdesk-order')?.querySelector('[data-id]')?.dataset.id;if(id)desk.eta.set(id,e.target.value);}},listener);
         c.addEventListener('toggle',e=>{const d=e.target;if(d.matches?.('details[data-detail]')){if(d.open)desk.open.add(d.dataset.detail);else desk.open.delete(d.dataset.detail);}}, {capture:true,signal:desk.controller.signal});
         c.addEventListener('click',e=>{
@@ -13441,8 +13503,8 @@ window.ccRenderOrders=ccRenderOrders;
 function ccDeskPaint(desk,force=false){
     const {c,branch}=desk; if(!c.querySelector('.ccdesk-list'))return;
     const all=ccDeskRows(branch), filter=branch?branchAdminOrderFilter:adminOrderStatusFilter;
-    const net=c.querySelector('.ccdesk-net'),state=ccServerReady()?'online':navigator.onLine?ccNet.state:'offline';
-    net.dataset.net=state;net.textContent=state==='online'?'متصل بالخادم':state==='offline'?'غير متصل':state==='error'?'تعذر الاتصال':'جاري المزامنة';
+    const net=c.querySelector('.ccdesk-net'),state=ccServerReady()?'online':ccAttemptAvailable()?ccNet.state:'offline';
+    net.dataset.net=state;net.textContent=state==='online'?'مزامنة مباشرة':state==='offline'?'غير متصل بالإنترنت':state==='error'?(/permission-denied|unauthenticated/.test(ccNet.error)?'صلاحية المزامنة مرفوضة':'تعذر تحديث القائمة'):'جاري المزامنة';
     c.querySelector('.ccdesk-retry').hidden=state==='online';
     const archive=['archive','completed','cancelled'].includes(filter),tabs=[['all','الحيّة',all.filter(o=>CC_LIVE.has(o.status)).length],...['pending','preparing','ready'].map(st=>[st,({pending:'جديدة',preparing:'تحضير',ready:'جاهزة'})[st],all.filter(o=>o.status===st).length])];
     const nav=c.querySelector('.ccdesk-tabs'),html=tabs.map(([key,name,n])=>'<button type="button" data-filter="'+key+'" aria-pressed="'+(key===filter)+'"><b>'+n+'</b>'+name+'</button>').join('');
@@ -13451,64 +13513,69 @@ function ccDeskPaint(desk,force=false){
     arc.setAttribute('aria-pressed',String(archive));arc.textContent='السجل · '+all.filter(o=>!CC_LIVE.has(o.status)).length+' طلب';arcs.hidden=!archive;arcs.value=archive?filter:'archive';
     const notice=c.querySelector('.ccdesk-notice'),recent=desk.notice?all.find(o=>o.orderId===desk.notice.id):null;
     if(recent&&ccStatusStateKey(recent)===desk.notice.state){
-       notice.hidden=false;const u=ccUndoInfo(recent),available=u&&activeOrdersList.some(o=>o.orderId===recent.orderId)&&desk.notice.kind!=='undo';
-       notice.innerHTML='<div><b>'+(desk.notice.kind==='undo'?'تم التراجع وإعادة الحالة':'تم تحديث الطلب إلى '+ccEsc(ccLabel(recent)))+'</b><small>'+ccEsc(recent.orderId)+'</small></div>'+(available?'<button class="ccdesk-undo-btn" data-action="undo" data-id="'+ccEsc(recent.orderId)+'" '+(!ccServerReady()||CC_BUSY.has(recent.orderId)?'disabled':'')+'>↶ تراجع</button>':'');
+       notice.hidden=false;const u=ccUndoInfo(recent),available=u&&desk.notice.kind!=='undo';
+       notice.innerHTML='<div><b>'+(desk.notice.kind==='undo'?'تم التراجع وإعادة الحالة':'تم تحديث الطلب إلى '+ccEsc(ccLabel(recent)))+'</b><small>'+ccEsc(recent.orderId)+'</small></div>'+(available?'<button class="ccdesk-undo-btn" data-action="undo" data-id="'+ccEsc(recent.orderId)+'" '+(!ccAttemptAvailable()||CC_BUSY.has(recent.orderId)?'disabled':'')+'>↶ تراجع</button>':'');
     }else{notice.hidden=true;notice.replaceChildren();}
     const q=desk.query.trim().toLowerCase();let rows=all.filter(o=>(filter==='all'?CC_LIVE.has(o.status):filter==='archive'?!CC_LIVE.has(o.status):o.status===filter)&&(!q||[o.orderId,o.customerName,o.customerPhone,o.branchName,o.town,o.table].some(v=>String(v??'').toLowerCase().includes(q))));
     const ranks={pending:0,preparing:1,ready:2,completed:3,cancelled:4};
     rows.sort((a,b)=>desk.sort==='newest'?(b.createdAt||0)-(a.createdAt||0):desk.sort==='oldest'?(a.createdAt||0)-(b.createdAt||0):filter==='all'?(ranks[a.status]-ranks[b.status])||((a.createdAt||0)-(b.createdAt||0)):(b.createdAt||0)-(a.createdAt||0));
     const pageSize=24,max=Math.max(0,Math.ceil(rows.length/pageSize)-1);desk.page=Math.min(max,Math.max(0,desk.page));
-    const visible=rows.slice(desk.page*pageSize,(desk.page+1)*pageSize), sig=JSON.stringify([filter,desk.query,desk.sort,desk.page,state,visible,[...CC_BUSY]]);
-    c.querySelector('.ccdesk-count').textContent=rows.length+' طلب · '+(state==='online'?'مزامنة مباشرة':'آخر بيانات محفوظة');
+    const visible=rows.slice(desk.page*pageSize,(desk.page+1)*pageSize), sig=JSON.stringify([filter,desk.query,desk.sort,desk.page,state,visible,[...CC_BUSY],[...CC_ERRORS]]);
+    c.querySelector('.ccdesk-count').textContent=rows.length+' طلب · '+(state==='online'?'مزامنة مباشرة':'آخر بيانات محفوظة؛ يتم تأكيد الإجراءات من الخادم');
     if(!force&&sig===desk.signature)return;desk.signature=sig;
-    const list=c.querySelector('.ccdesk-list');list.innerHTML=visible.length?visible.map(o=>ccDeskCard(o,desk)).join(''):'<p class="ccdesk-empty">'+(state==='online'?'لا توجد طلبات في هذا القسم.':'بانتظار اتصال الخادم. لا توجد بيانات محفوظة لهذا القسم.')+'</p>';
+    const list=c.querySelector('.ccdesk-list');list.innerHTML=visible.length?visible.map(o=>ccDeskCard(o,desk)).join(''):'<p class="ccdesk-empty">'+(state==='online'?'لا توجد طلبات في هذا القسم.':'بانتظار تحديث القائمة. لا توجد بيانات محفوظة لهذا القسم.')+'</p>';
     c.querySelector('.ccdesk-paging').innerHTML=max?'<button class="ccdesk-light" data-page="-1" '+(desk.page===0?'disabled':'')+'>السابق</button><small>'+(desk.page+1)+' / '+(max+1)+'</small><button class="ccdesk-light" data-page="1" '+(desk.page===max?'disabled':'')+'>التالي</button>':'';
 }
 function ccPaintDeskLists(){for(const desk of CC_DESKS.values()){const screen=cc$(desk.branch?'screen-branch-admin':'screen-master-admin');if(screen?.classList.contains('active'))ccDeskPaint(desk);}}
 let ccTrackSelected='';
 window.renderLiveOrderTrackingScreen=function(){
     const c=cc$('liveOrderTrackingMainContent');if(!c)return;
-    const mine=activeCustomer?ccAll().filter(o=>o.customerPhone===activeCustomer.phone):[];
+    const mine=activeCustomer?ccAll().filter(o=>String(o.customerPhone)===String(activeCustomer.phone)):[];
+    const live=mine.filter(o=>CC_LIVE.has(o.status));
     if(!mine.length){c.innerHTML='<div class="ccdesk-track"><section><h2>لا يوجد طلب للتتبع</h2><p class="ccdesk-muted">'+(activeCustomer?'اطلب من المنيو وتابع طلبك هنا.':'سجّل الدخول لمتابعة طلباتك.')+'</p><button class="btn-brand-solid" onclick="navigateRouter(\'screen-home\')">المنيو</button></section></div>';return;}
-    const o=mine.find(x=>x.orderId===ccTrackSelected)||mine.find(x=>CC_LIVE.has(x.status))||mine[0];
+    const o=mine.find(x=>x.orderId===ccTrackSelected)||live[0]||mine[0];
     const stage=CC_STAGES.indexOf(o.status),ready=o.mode==='delivery'?'خرج للتوصيل':o.mode==='dinein'?'جاهز للتقديم':'جاهز للاستلام';
-    const select=mine.length>1?'<select id="ccTrackSelect" aria-label="اختر طلباً">'+mine.map(x=>'<option value="'+ccEsc(x.orderId)+'" '+(x.orderId===o.orderId?'selected':'')+'>'+ccEsc(x.orderId+' · '+ccLabel(x))+'</option>').join('')+'</select>':'';
-    c.innerHTML='<div class="ccdesk-track">'+select+'<section><div class="ccdesk-row"><span class="ccdesk-muted">'+ccEsc(o.branchName)+'</span><span class="ccdesk-net" data-net="'+(ccServerReady()?'online':'offline')+'">'+(ccServerReady()?'مباشر':'آخر تحديث محفوظ')+'</span></div><small class="ccdesk-order-id">'+ccEsc(o.orderId)+'</small><h2>'+ccEsc(ccLabel(o))+'</h2><p>'+ccEsc(ccMode(o))+'</p>'+(o.estimatedReadyAt?'<p class="ccdesk-muted">الوقت المتوقع للتجهيز: '+ccEsc(ccTime(o.estimatedReadyAt))+'</p>':'')+'</section>'+
-    (o.status==='cancelled'?'<section><b>سبب الإلغاء</b><p>'+ccEsc(o.cancellationReason||'تواصل مع الفرع لمزيد من التفاصيل.')+'</p></section>':'<section>'+['تم إرسال الطلب','قبول الفرع وبدء التحضير',ready,'تم التسليم'].map((t,i)=>'<div class="ccdesk-step '+(i===stage?'on':i<stage?'done':'')+'"><i>'+(i<stage?'✓':i+1)+'</i><span>'+t+'</span></div>').join('')+'</section>')+
-    '<section><h3>تفاصيل الطلب</h3>'+ (o.items||[]).map(i=>'<div class="ccdesk-row"><span>'+ccEsc(i.name)+'</span><b>× '+ccEsc(i.qty)+'</b></div>').join('')+'<div class="ccdesk-row"><b>الإجمالي</b><b class="ccdesk-price">'+ccMoney(o.total)+'</b></div><button id="ccTrackInvoice" class="btn-brand-outline" style="width:100%">عرض الإيصال</button>'+
-    (o.status==='ready'?'<button id="ccTrackReceive" class="btn-brand-solid" style="margin-top:8px" '+(!ccServerReady()||CC_BUSY.has(o.orderId)?'disabled':'')+'>تأكيد الاستلام</button>':'')+(o.status==='pending'?'<button id="ccTrackCancel" class="btn-brand-outline" style="margin-top:8px;width:100%" '+(!ccServerReady()||CC_BUSY.has(o.orderId)?'disabled':'')+'>إلغاء الطلب</button>':'')+'</section></div>';
+    const descriptions={pending:'وصل طلبك إلى النظام. بانتظار موافقة الفرع.',preparing:'تم قبول طلبك وبدأ فريق الفرع تجهيزه.',ready:o.mode==='delivery'?'طلبك في طريقه إليك.':o.mode==='dinein'?'طلبك جاهز للتقديم على طاولتك.':'طلبك جاهز للاستلام من الفرع.',completed:'تم تسليم طلبك. بالهناء والشفاء.',cancelled:'أُغلق الطلب من جهة الفرع.'};
+    const select=mine.length>1?'<label class="ccdesk-track-select-label">اختر الطلب<select id="ccTrackSelect" aria-label="اختر طلباً">'+mine.map(x=>'<option value="'+ccEsc(x.orderId)+'" '+(x.orderId===o.orderId?'selected':'')+'>'+ccEsc(x.orderId+' · '+ccLabel(x))+'</option>').join('')+'</select></label>':'';
+    const br=branchesContacts[o.branchId]||{},phone=String(o.branchWhatsapp||br.whatsapp||'').replace(/[^0-9]/g,''),dial=/^07\d{8}$/.test(phone)?'962'+phone.slice(1):phone;
+    const contact=/^\d{8,15}$/.test(dial)?'<a class="ccdesk-contact" target="_blank" rel="noopener noreferrer" href="https://wa.me/'+ccEsc(dial)+'?text='+encodeURIComponent('مرحباً، أحتاج مساعدة بشأن طلبي رقم '+String(o.orderId))+'">تواصل مع الفرع</a>':'';
+    c.innerHTML='<div class="ccdesk-track">'+select+'<section class="ccdesk-track-hero" data-stage="'+ccEsc(o.status)+'"><div class="ccdesk-row"><span class="ccdesk-muted">'+ccEsc(o.branchName||br.name)+'</span><span class="ccdesk-net" data-net="'+(ccServerReady()?'online':ccAttemptAvailable()?'connecting':'offline')+'">'+(ccServerReady()?'تحديث مباشر':'آخر تحديث محفوظ')+'</span></div><small class="ccdesk-order-id">'+ccEsc(o.orderId)+'</small><h2>'+ccEsc(ccLabel(o))+'</h2><p>'+ccEsc(descriptions[o.status]||'راجع الفرع لمعرفة الحالة.')+'</p><div class="ccdesk-track-info"><span>'+ccEsc(ccMode(o))+'</span>'+(o.status==='preparing'&&o.estimatedReadyAt?'<span>متوقع '+ccEsc(ccTime(o.estimatedReadyAt))+'</span>':'')+'</div></section>'+
+    (o.status==='cancelled'?'<section class="ccdesk-track-cancelled"><b>سبب الإلغاء</b><p>'+ccEsc(o.cancellationReason||'تواصل مع الفرع لمزيد من التفاصيل.')+'</p></section>':'<section><h3>مراحل طلبك</h3>'+['تم إرسال الطلب','قبل الفرع وبدأ التحضير',ready,'تم التسليم'].map((t,i)=>'<div class="ccdesk-step '+(i===stage?'on':i<stage?'done':'')+'"><i>'+(i<stage?'✓':i+1)+'</i><span>'+t+'</span></div>').join('')+'</section>')+
+    '<section><h3>تفاصيل الطلب</h3>'+ (Array.isArray(o.items)?o.items:[]).map(i=>'<div class="ccdesk-row"><span>'+ccEsc(i.name)+'</span><b>× '+ccEsc(i.qty)+'</b></div>').join('')+'<div class="ccdesk-row"><b>الإجمالي</b><b class="ccdesk-price">'+ccMoney(o.total)+'</b></div><button id="ccTrackInvoice" class="btn-brand-outline" style="width:100%">عرض الإيصال</button>'+
+    (o.status==='completed'&&typeof window.omarOpenRate==='function'?'<button id="ccTrackRate" class="btn-brand-solid" style="margin-top:8px">قيّم تجربتك</button>':'')+'</section>'+
+    (CC_LIVE.has(o.status)||o.status==='cancelled'?'<section class="ccdesk-track-help"><h3>تحتاج تعديلاً أو مساعدة؟</h3><p class="ccdesk-muted">تعديل الطلب وإلغاؤه من صلاحيات الفرع فقط.</p>'+contact+'</section>':'')+'</div>';
     cc$('ccTrackInvoice').onclick=()=>openOfficialInvoiceModal(o.orderId);
     if(cc$('ccTrackSelect'))cc$('ccTrackSelect').onchange=e=>{ccTrackSelected=e.target.value;renderLiveOrderTrackingScreen();};
-    if(cc$('ccTrackReceive'))cc$('ccTrackReceive').onclick=()=>zReceived(o.orderId);
-    if(cc$('ccTrackCancel'))cc$('ccTrackCancel').onclick=()=>ccTransitionOrder(o.orderId,'cancelled','customer');
+    if(cc$('ccTrackRate'))cc$('ccTrackRate').onclick=()=>window.omarOpenRate(o.orderId);
 };
+
 let ccCheckoutBusy=false;
 function ccCheckoutButton(){
     const b=document.querySelector('[onclick="confirmOrderAndForwardWhatsApp()"]');if(!b)return;
-    const message=ccCheckoutBusy?'جاري إرسال الطلب…':!ccServerReady()||!ccNet.catalog?'بانتظار الاتصال بالخادم':'';
-    b.disabled=ccCheckoutBusy||!ccServerReady()||!ccNet.catalog;
+    const message=ccCheckoutBusy?'جارٍ التحقق وإرسال الطلب…':!ccAttemptAvailable()?'لا يوجد اتصال بالإنترنت. السلة محفوظة.':!cloudDb||!ccNet.catalog?'سيتم التحقق من الاتصال والمنيو عند التأكيد.':'';
+    b.disabled=ccCheckoutBusy||!ccAttemptAvailable();
     let l=cc$('ccCartConnection');if(!l){l=document.createElement('div');l.id='ccCartConnection';l.setAttribute('role','status');b.after(l);}l.textContent=message;
 }
 window.addEventListener('cc:network',()=>{ccPaintDeskLists();ccCheckoutButton();if(cc$('screen-order-tracking')?.classList.contains('active'))renderLiveOrderTrackingScreen();});
 document.addEventListener('DOMContentLoaded',()=>{
-    // Install last so no older wrappers can bypass the in-flight checkout lock.
     const submit=window.confirmOrderAndForwardWhatsApp;
     window.confirmOrderAndForwardWhatsApp=async function(){
         if(ccCheckoutBusy)return;
-        if(!ccServerReady()||!ccNet.catalog)return showModernToast('انتظر اتصال الخادم؛ سلتك محفوظة.','danger');
+        if(!activeCustomer||!cartList.length)return submit.apply(this,arguments);
+        if(!ccAttemptAvailable())return showModernToast('لا يوجد اتصال بالإنترنت. السلة محفوظة.','danger');
         ccCheckoutBusy=true;ccCheckoutButton();
-        const slow=setTimeout(()=>showModernToast('جاري انتظار تأكيد الخادم؛ لا تكرر الطلب.','info'),8000);
-        try{const result=await submit.apply(this,arguments);if(result?.orderId){ccTrackSelected=result.orderId;if(cc$('screen-order-tracking')?.classList.contains('active'))renderLiveOrderTrackingScreen();}return result;}
-        catch(e){console.warn('Checkout',e);showModernToast('تعذر إكمال الطلب؛ تحقق من الاتصال ثم أعد المحاولة.','danger');}
+        const slow=setTimeout(()=>showModernToast('جارٍ انتظار تأكيد الخادم. لا تكرر الطلب.','info'),7000);
+        try{await ccEnsureCatalog();const result=await submit.apply(this,arguments);if(result?.orderId){ccTrackSelected=result.orderId;if(cc$('screen-order-tracking')?.classList.contains('active'))renderLiveOrderTrackingScreen();}return result;}
+        catch(e){console.warn('Checkout',ccErrorCode(e));showModernToast(ccErrorMessage(e,'إرسال الطلب')+' السلة محفوظة.','danger');}
         finally{clearTimeout(slow);ccCheckoutBusy=false;ccCheckoutButton();}
     };
     const renderCart=window.renderCartScreen;window.renderCartScreen=function(){const r=renderCart.apply(this,arguments);ccCheckoutButton();return r;};
     ['chooseAppBranch','setServiceFulfillment'].forEach(key=>{const old=window[key];if(typeof old==='function')window[key]=function(){const r=old.apply(this,arguments);window.ccSyncHome?.();window.ccSyncDine?.();window.ccDineDraw?.();return r;};});
     ccCheckoutButton();
-    // Old seasonal and intro animations were decorative, not business logic.
     document.querySelectorAll('.zu-leaves,#zrSky,#zrBg,.zr-top').forEach(el=>el.remove());
     requestAnimationFrame(()=>requestAnimationFrame(window.ccReveal));
 });
+
 </script>
 
 <style id="cc-corner-receipt-style">
@@ -13717,5 +13784,21 @@ window.addEventListener('afterprint',()=>delete document.body.dataset.ccPrint);
 })();
 
 </script>
+<style id="cc-order-operations-reliability">
+.ccdesk-command{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
+.ccdesk-eta-label{grid-column:1/-1}.ccdesk-main{min-height:45px!important;font-size:14px!important}
+.ccdesk-cancel-visible{padding:8px 12px;border:1px solid #b24955!important;border-radius:10px;color:#b24955!important;background:transparent!important;font-weight:750;font-size:12px!important;min-height:45px!important;white-space:nowrap}
+.ccdesk-command .ccdesk-undo-btn{grid-column:1/-1;justify-self:start;min-height:36px!important}
+.ccdesk-action-error{font-size:12px;margin:8px 0;color:#ac394a;background:rgba(177,66,74,.10);border:1px solid rgba(177,66,74,.30);border-radius:9px;padding:10px 12px}
+.ccdesk-dialog select,.ccdesk-dialog textarea{width:100%;box-sizing:border-box;min-height:42px;color:var(--text-primary);background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:10px;padding:9px;font:inherit;font-size:16px}
+#ccCancelError{font-size:12px;color:#bd4454}
+.ccdesk-track-select-label{display:grid;gap:6px;color:var(--text-secondary);font-size:12px}
+.ccdesk-track-hero{border-inline-start:4px solid #bd8b48!important}
+.ccdesk-track-hero[data-stage=completed],.ccdesk-track-hero[data-stage=ready]{border-inline-start-color:#21966b!important}
+.ccdesk-track-hero[data-stage=cancelled]{border-inline-start-color:#c14959!important}
+.ccdesk-track-info{display:flex;flex-wrap:wrap;gap:7px}.ccdesk-track-info span{padding:6px 10px;border-radius:9px;background:var(--bg-elevated);font-size:12px}
+.ccdesk-track-help h3,.ccdesk-track-help p{margin:0 0 9px}.ccdesk-contact{display:block;text-align:center;padding:12px 10px;text-decoration:none;color:var(--brand-primary);font-weight:800;border:1px solid var(--border-subtle);border-radius:12px}
+#ccCartConnection{font-size:12px;line-height:1.5;text-align:center;margin:7px 0;color:var(--text-secondary)}
+</style>
 </body>
 </html>
